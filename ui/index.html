@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Kestrel</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://cdn.discordapp.com">
+<meta name="viewport" content="width=device-width,user-scalable=no"><link rel="stylesheet" href="app.css"></head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></symbol>
+<symbol id="mic0" viewBox="0 0 24 24"><path d="M15 9.5V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.7 2.5M5.5 11.5a6.5 6.5 0 0 0 10.6 5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M9 21h6M4 3l16 18"/></symbol>
+<symbol id="cans" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.500" y="14" width="4" height="6.500" rx="1.600"/><rect x="16.500" y="14" width="4" height="6.500" rx="1.600"/></symbol>
+<symbol id="cans0" viewBox="0 0 24 24"><path d="M4 15v-3c0-1.500.4-2.900 1.100-4M8 5a8 8 0 0 1 12 7v3"/><rect x="3.500" y="14" width="4" height="6.500" rx="1.600"/><path d="M20.500 17v-1.400a1.600 1.600 0 0 0-1.600-1.600h-.8M4 3l16 18"/></symbol>
+<symbol id="spk" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol>
+<symbol id="spk0" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
+<symbol id="prev" viewBox="0 0 24 24"><path d="M18 5.500v13L8.500 12zM6 5.500v13"/></symbol>
+<symbol id="next" viewBox="0 0 24 24"><path d="M6 5.500v13l9.500-6.500zM18 5.500v13"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M7.500 4.500v15l12-7.500z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+<symbol id="bulb" viewBox="0 0 24 24"><path d="M9 17.500h6M10 20.500h4M9 17.500c0-2.500-3-3.500-3-7.500a6 6 0 0 1 12 0c0 4-3 5-3 7.500"/></symbol>
+<symbol id="lamp" viewBox="0 0 24 24"><path d="M9 3.500h6l2.500 6.500h-11zM12 10v10.500M8.500 20.500h7"/></symbol>
+<symbol id="pad" viewBox="0 0 24 24"><path d="M7.500 7.500h9a5 5 0 0 1 5 5c0 2.500-.8 5-2.500 5s-2.300-2.500-4-2.500H9c-1.700 0-2.300 2.500-4 2.500s-2.500-2.500-2.500-5a5 5 0 0 1 5-5zM7 11.500h3M8.500 10v3M15.500 11.500h.01M17.500 11.500h.01"/></symbol>
+<symbol id="wave" viewBox="0 0 24 24"><path d="M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/></symbol>
+<symbol id="sofa" viewBox="0 0 24 24"><path d="M6 11V7.500a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2V11M3.500 12a2 2 0 0 1 4 0v2h9v-2a2 2 0 0 1 4 0v5.500h-17zM6 17.500V20M18 17.500V20"/></symbol>
+<symbol id="film" viewBox="0 0 24 24"><path d="M4 10h16v9.500H4zM4 10l1-4 15-2 .5 3.500L4 10M9 5.500l2 3.500M14 4.800l2 3.400"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/></symbol>
+<symbol id="power" viewBox="0 0 24 24"><path d="M12 3.500v8M7 6.500a7.500 7.500 0 1 0 10 0"/></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M12 19.500S4 15 4 9.300A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.300C20 15 12 19.500 12 19.500z"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M4 6.500h16M4 12h10M4 17.500h7M17 12.500v6l4-3z"/></symbol>
+<symbol id="mix" viewBox="0 0 24 24"><path d="M3.500 7H7c4 0 5 10 9 10h4.500M3.500 17H7c1.500 0 2.600-1.400 3.500-3M13.500 10c.7-1.700 1.500-3 3-3h4M18 4.500 20.500 7 18 9.500M18 14.500l2.500 2.500-2.500 2.500"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M8.5 3.500h7M9.500 3.500v6L6.500 13.500h11l-3-4v-6M12 13.500V21"/></symbol>
+<symbol id="pin0" viewBox="0 0 24 24"><rect x="3.500" y="9" width="12" height="10" rx="2"/><path d="M8.500 9V7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="app" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2.500"/><path d="M4 9.500h16"/></symbol>
+<symbol id="web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5.500 5 11.500 0 17M12 3.500c-5 5.500-5 11.500 0 17"/></symbol>
+<symbol id="keys" viewBox="0 0 24 24"><rect x="3" y="6.500" width="18" height="11" rx="2.500"/><path d="M7 10.500h.01M10.500 10.500h.01M14 10.500h.01M17 10.500h.01M8.500 14h7"/></symbol>
+<symbol id="shot" viewBox="0 0 24 24"><path d="M4 8.500V6a2 2 0 0 1 2-2h2.500M15.500 4H18a2 2 0 0 1 2 2v2.500M20 15.500V18a2 2 0 0 1-2 2h-2.500M8.500 20H6a2 2 0 0 1-2-2v-2.500"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="desk" viewBox="0 0 24 24"><rect x="3.500" y="4.500" width="17" height="11.500" rx="2"/><path d="M12 16v4M8.500 20h7"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9.500" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></symbol>
+<symbol id="note" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></symbol>
+<symbol id="clip" viewBox="0 0 24 24"><rect x="3.500" y="6.500" width="12" height="11" rx="2"/><path d="M15.500 11l5-3v8l-5-3"/></symbol>
+</svg>
+
+<header class="bar">
+  <span class="wordmark">Kestrel</span>
+  <span id="pill" class="pill m">Démarrage</span>
+  <div class="modes" id="modes" hidden><button data-v="2">Silencieux</button><button data-v="0">Performances</button><button data-v="1">Turbo</button></div>
+  <svg class="logo" viewBox="0 0 1345 1148" aria-label="Blackhawk"><path class="lg-body" fill-rule="evenodd" d="M1073.4,740.4 L878.7,644.4 L684.7,924.7ZM502.4,501.1 L337.1,447.1 L249.4,319.7 L92.4,426.7 L72.1,545.7 L126.1,677.4 L146.7,569.1 L151.1,564.4 L293.7,501.1ZM977.7,190.7 L709.1,264.4 L600.1,410.1 L442.4,372.1 L368.4,421.7 L553.7,482.4 L596.7,535.1 L299.1,534.7 L194.7,581.1 L401.7,581.7 L683.1,727.7 L710.4,791.1 L709.7,794.1 L384.1,622.1 L472.7,756.7 L368.1,1076.1 L574.4,976.1 L835.4,629.4 L602.1,536.1 L873.1,587.7 L1273.1,785.7 L1145.7,498.7 L930.7,340.7 L1272.1,496.4ZM1063.4,72.1 L497.4,102.7 L296.1,236.1 L270.7,289.1 L351.7,407.4 L418.1,320.7 L938.7,137.7Z"/><path class="lg-eye" d="M620.1,289.1 L502.4,339.4 L580.7,367.1Z"/></svg>
+  <button class="stats m" id="stats" aria-label="Capteurs"></button>
+  <button id="clock" aria-label="Passer en veille">--:--</button>
+  <button class="ib" id="pinb"><svg><use href="#pin"/></svg></button>
+  <button class="ib" id="openset" aria-label="Réglages"><svg><use href="#gear"/></svg></button>
+</header>
+
+<main>
+  <section class="col" id="dc">
+    <h1><span id="dcname">Discord</span><i></i><button class="mini" id="leave" hidden><svg><use href="#out"/></svg>Quitter</button></h1>
+    <div class="big2">
+      <button class="big" id="bmic"><svg><use href="#mic"/></svg><b>Micro</b><em class="m">Actif</em></button>
+      <button class="big" id="bdeaf"><svg><use href="#cans"/></svg><b>Casque</b><em class="m">Actif</em></button>
+    </div>
+    <div class="hs" id="dcvols"></div>
+    <div class="members" id="members"></div>
+  </section>
+
+  <section class="col" id="au">
+    <h1><span id="mixt">Mixeur</span><i></i><button class="mini" id="outbtn"><svg><use href="#cans"/></svg><span id="outname">Sortie</span></button></h1>
+    <div class="fixedf" id="fixed"></div>
+    <div class="faders" id="faders"></div>
+  </section>
+
+  <section class="col" id="rt">
+    <h1><span>Lecture</span><i></i><em id="msrc"></em></h1>
+    <div class="media" id="media">
+      <div class="cover" id="cover"><svg><use href="#note"/></svg></div>
+      <div class="mt"><b id="mtitle">Rien en lecture</b><span id="martist">Lance un titre, il s'affiche ici</span><div class="prog"><i id="mprog"></i></div></div>
+      <div class="mb" id="mb"><button id="like" class="etb" aria-label="J’aime"><svg><use href="#heart"/></svg></button><button data-m="prev" aria-label="Précédent"><svg><use href="#prev"/></svg></button><button data-m="toggle" class="pp" aria-label="Lecture ou pause"><svg><use id="ppi" href="#play"/></svg></button><button data-m="next" aria-label="Suivant"><svg><use href="#next"/></svg></button><button id="etopen" class="etb" aria-label="File et playlists"><svg><use href="#list"/></svg></button></div>
+      <div class="etv" id="etv" hidden><svg><use id="etvi" href="#spk"/></svg></div>
+    </div>
+    <h1 class="h2"><span>Tuiles</span><i></i><button class="mini" id="edit">Modifier</button></h1>
+    <div class="tiles" id="tiles"></div>
+  </section>
+</main>
+
+<div class="sheet" id="outs" hidden><div class="card"><h1><span>Sortie audio</span><i></i><button class="ib x"><svg><use href="#x"/></svg></button></h1><div class="outlist" id="outlist"></div></div></div>
+
+<div class="sheet" id="etsheet" hidden><div class="card wide"><h1><span>EncoreTube</span><i></i><em id="etnote"></em><button class="ib x"><svg><use href="#x"/></svg></button></h1>
+  <div class="et"><div><h3>À suivre</h3><div class="etl" id="etnext"></div></div><div><h3>Playlists</h3><div class="etl" id="etpl"></div></div>
+  <div><h3>Fondu enchaîné</h3><div class="fade" id="etfade"><b></b></div><div class="h lum" id="etfs"></div><p class="hint">Durée du mélange entre deux titres.</p></div></div>
+</div></div>
+
+<div class="sheet" id="home" hidden><div class="card wide"><h1><span>Lumières</span><i></i><em id="homest"></em><button class="ib x"><svg><use href="#x"/></svg></button></h1>
+  <div class="hl" id="homeok" hidden><div class="hll" id="hlights"></div>
+    <div class="hlr"><h3>Ambiances</h3><div class="hsc" id="hscenes"></div><h3 id="htarget">Couleur</h3><div class="hco" id="hcolors"></div></div></div>
+  <div class="hset" id="homeset">
+    <h3 id="hmsg">Relie Home Assistant une fois</h3>
+    <ol><li>Ouvre <button class="lnk" id="hprof">ton profil Home Assistant, onglet Sécurité</button>.</li><li>Tout en bas, « Jetons d’accès longue durée » : crée un jeton nommé « Kestrel » et copie-le.</li><li>Colle-le ici avec Ctrl+V. Windows le garde chiffré sur ce PC.</li></ol>
+    <div class="row"><input id="hurl" spellcheck="false" aria-label="Adresse de Home Assistant"></div>
+    <div class="row"><input id="htok" type="password" autocomplete="off" spellcheck="false" placeholder="Jeton d’accès"><button class="cta" id="hlink">Relier</button></div>
+  </div>
+</div></div>
+
+<div class="sheet" id="sens" hidden><div class="card wide"><h1><span>Capteurs</span><i></i><em>2 dernières minutes</em><button class="ib x"><svg><use href="#x"/></svg></button></h1><div class="sensors" id="sensors"></div></div></div>
+
+<div class="sheet" id="set" hidden><div class="card wide">
+  <h1><span>Réglages</span><i></i><button class="ib x"><svg><use href="#x"/></svg></button></h1>
+  <div class="three">
+    <div>
+      <h3>Discord</h3>
+      <p class="hint" id="dcst"></p>
+      <button class="ghost" id="relink">Relier un autre compte</button>
+      <div class="steps" id="steps">
+        <ol>
+          <li>Ouvre le <button class="lnk" id="devp">portail développeur</button>, puis « New Application », nom « Kestrel ».</li>
+          <li>Page OAuth2 : ajoute la redirection <code>http://localhost</code>, active « Public Client », enregistre.</li>
+          <li>Copie le « Client ID » ici, puis accepte dans Discord.</li>
+        </ol>
+        <div class="row"><input id="cid" inputmode="numeric" placeholder="Client ID" spellcheck="false"><button class="cta" id="link">Relier</button></div>
+      </div>
+      <h3>Veille</h3>
+      <p class="hint">Après ce temps sans toucher l’écran, ou en touchant l’heure.</p>
+      <div class="seg five" id="sleep"><button data-v="0">Jamais</button><button data-v="1">1 min</button><button data-v="3">3 min</button><button data-v="5">5 min</button><button data-v="10">10 min</button></div>
+
+    </div>
+    <div>
+      <h3>Affichage</h3>
+      <div class="scr" id="screens"></div>
+      <label class="sw"><input type="checkbox" id="top"><i></i>Toujours au-dessus</label>
+      <label class="sw"><input type="checkbox" id="boot"><i></i>Lancer avec Windows</label>
+      <label class="sw"><input type="checkbox" id="meters"><i></i>Niveaux sonores en direct</label>
+      <label class="sw"><input type="checkbox" id="color_icons"><i></i>Icônes et pochettes en couleur</label>
+      <div class="row"><button class="ghost" id="hide">Réduire</button><button class="ghost danger" id="quit">Quitter Kestrel</button></div>
+    </div>
+    <div>
+      <h3>Couleur d’accent</h3>
+      <label class="sw"><input type="checkbox" id="rgbsync"><i></i>Couleurs ROG du PC</label>
+      <div class="wheel" id="wheel"><u id="wdot"></u></div>
+      <div class="h lum" id="lum"></div>
+      <div class="rgb" id="rgb"><label>R<input inputmode="numeric" maxlength="3" aria-label="Rouge, 0 à 255"></label><label>V<input inputmode="numeric" maxlength="3" aria-label="Vert, 0 à 255"></label><label>B<input inputmode="numeric" maxlength="3" aria-label="Bleu, 0 à 255"></label></div>
+      <div class="sws" id="sws"></div>
+      <div class="sws" id="mine"></div>
+    </div>
+  </div>
+</div></div>
+
+<div class="sheet" id="ed" hidden><div class="card wide">
+  <h1><span>Tuile</span><i></i><button class="ib x"><svg><use href="#x"/></svg></button></h1>
+  <div class="two">
+    <div>
+      <div class="seg" id="kind"><button data-k="app">Appli</button><button data-k="url">Site</button><button data-k="keys">Raccourci</button><button data-k="sys">Système</button><button data-k="ha">Maison</button></div>
+      <input id="tname" placeholder="Nom de la tuile" maxlength="24">
+      <input id="tval" spellcheck="false">
+      <p class="hint" id="thint"></p>
+      <div class="row"><button class="cta" id="tsave">Enregistrer</button><button class="ghost" id="tleft">Placer avant</button><button class="ghost danger" id="tdel">Supprimer</button></div>
+    </div>
+    <div class="picker"><input id="tfind" placeholder="Chercher"><div id="tlist"></div></div>
+  </div>
+</div></div>
+<div id="zz" hidden>
+  <div class="zl">
+    <div class="zd" id="zdate"></div>
+    <div class="zc" id="zclock"></div>
+    <canvas id="zsec" width="1104" height="16"></canvas>
+    <div class="zb">
+      <div class="zm" id="zmedia"><b></b><span></span></div>
+      <div class="zt" id="ztemps"></div>
+      <div class="zv" id="zvoice" hidden><button id="zmic"><svg><use href="#mic"/></svg></button><button id="zdeaf"><svg><use href="#cans"/></svg></button></div>
+    </div>
+  </div>
+  <canvas id="zdots" width="640" height="640"></canvas>
+</div>
+<div id="toast" class="m" hidden><span></span><button id="undo">Annuler</button></div>
+<script src="app.js"></script>
+</body></html>

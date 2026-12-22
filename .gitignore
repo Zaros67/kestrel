@@ -1,0 +1,6 @@
+target/
+Kestrel/
+*.old
+*.bin
+config.json
+*.log
