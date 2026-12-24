@@ -43,6 +43,31 @@ svg{width:28px;height:28px;flex:none;fill:none;stroke:currentColor;stroke-width:
 .bar .ib{margin-left:-14px}#pinb.on{color:var(--ac)}
 .ib:active{background:var(--soft);color:var(--ac)}
 
+/* Deuxième page : on y va en glissant sur la barre du haut */
+.bar,.bar button{touch-action:none}
+.dots{position:absolute;left:50%;bottom:3px;transform:translateX(-50%);display:flex;gap:8px}
+.dots i{width:7px;height:7px;border-radius:50%;background:var(--line2)}.dots .on{background:var(--ac)}
+.graph{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 440px 440px;grid-template-rows:repeat(6,minmax(0,1fr));grid-auto-flow:dense;margin:0 16px 16px;background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.g{min-width:0;min-height:0;display:flex;flex-direction:column;padding:12px 24px 14px;grid-row:span 2;border-left:1px solid var(--line);border-top:1px solid var(--line);margin-top:-1px}
+.g.xl{grid-column:1;border-left:0;padding:14px 28px 16px}
+.gh{flex:none;display:flex;align-items:baseline;gap:14px;white-space:nowrap}
+.gh>span:first-child{font:400 16px var(--mono);text-transform:uppercase;letter-spacing:.04em}
+.gh>i{flex:1;border-bottom:1px dotted var(--line2)}
+.gh>em{font-style:normal;font-size:17px;color:var(--mut)}.gh>em.hot{color:var(--bad)}
+.gv{font:600 34px/1 var(--disp)}.gv small{font-size:19px;color:var(--mut);margin-left:5px}
+.xl .gv{font-size:50px}.xl .gv small{font-size:26px}
+.g:not(.xl) .gv{font-size:31px}
+.gv.hot{color:var(--bad)}
+.gk{display:flex;align-items:center;gap:9px;color:var(--fg2)}.gk::before{content:"";width:22px;height:4px;border-radius:2px;background:var(--k)}
+.gp{position:relative;flex:1;min-height:0;margin-top:12px;border-bottom:1px solid var(--line2)}
+.gp svg{position:absolute;inset:0;width:100%;height:100%;stroke:none;overflow:visible}
+.xl .gp svg{left:48px;width:calc(100% - 48px)}
+.g:not(.xl) .gk{gap:0;margin-right:-6px}.g:not(.xl) .gk::before{width:10px;height:10px;border-radius:50%}
+.gp path{fill:none;stroke-width:2.5;vector-effect:non-scaling-stroke}
+.gp u{position:absolute;left:0;right:0;border-top:1px solid var(--line);text-decoration:none;font-size:15px;line-height:1;color:var(--mut);padding-top:4px}
+@media (prefers-reduced-motion:no-preference){.inr{animation:inr .25s var(--ease)}.inl{animation:inl .25s var(--ease)}}
+@keyframes inr{from{transform:translateX(120px);opacity:0}}@keyframes inl{from{transform:translateX(-120px);opacity:0}}
+
 main{flex:1;min-height:0;display:grid;grid-template-columns:560px 1fr 540px;margin:0 16px 16px;background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .col{min-width:0;min-height:0;display:flex;flex-direction:column;padding:10px 24px 18px}
 .col+.col{border-left:1px solid var(--line)}
@@ -100,7 +125,7 @@ h1>em{font-style:normal;color:var(--mut);max-width:220px;overflow:hidden;text-ov
 .f .vt i{position:absolute;left:50%;bottom:0;width:12px;margin-left:-6px;border-radius:6px;background:linear-gradient(0deg,var(--ac),var(--ac2));height:calc(var(--v)*100%)}
 .f .vt u{position:absolute;left:50%;width:68px;height:38px;margin:0 0 -19px -34px;bottom:calc(19px + var(--v)*(100% - 38px));border-radius:9px;background:var(--fg)}
 .f .vt u::after{content:"";position:absolute;left:12px;right:12px;top:18px;height:2px;background:#050505}
-.f .vt q{position:absolute;right:6px;bottom:0;width:4px;height:100%;border-radius:2px;background:var(--fg2);transform:scaleY(var(--p,0));transform-origin:bottom;transition:transform .09s linear}
+.f .vt q{position:absolute;right:6px;bottom:0;width:4px;height:100%;border-radius:2px;background:var(--fg2);transform:scaleY(var(--p,0));transform-origin:bottom;will-change:transform}
 .f .vt q::before,.f .vt q::after{content:none}
 .f .mt0{width:88px;height:60px;border:1px solid var(--line2);border-radius:12px;display:grid;place-items:center;color:var(--fg2)}
 .f .mt0:active{border-color:var(--ac)}
@@ -218,7 +243,7 @@ background:radial-gradient(closest-side,#fff,transparent),conic-gradient(red,#ff
 .zv button{width:96px;height:96px;border:1px solid var(--line2);border-radius:16px;display:grid;place-items:center}
 .zv svg{width:44px;height:44px}
 .zv .off{background:var(--bad);border-color:var(--bad);color:var(--on)}
-body.zzz main,body.zzz .bar{visibility:hidden}
+body.zzz main,body.zzz .graph,body.zzz .bar{visibility:hidden}
 /* EncoreTube */
 .etb{display:none!important}
 .mb.etm{grid-template-columns:1fr 1fr 1.3fr 1fr 1fr}.mb.etm .etb{display:grid!important}

@@ -15,6 +15,7 @@
 - **Lecture en cours** : titre, pochette, commandes
 - **Tuiles** : applis, sites, raccourcis clavier, captures (Windows ou ShareX), clip NVIDIA
 - **Températures**, charges et ventilateurs ; modes Silencieux, Performances et Turbo sur PC portable ASUS
+- **Graphiques** des 5 dernières minutes, en glissant sur la barre du haut : températures (SSD compris), utilisation, watts, fréquences, ventilateurs, mémoire
 - **Lumières** Home Assistant : luminosité, couleurs, ambiances
 - Couleurs reprises d'Armoury Crate, écran de veille, et le jeu garde le clavier quand tu touches le panneau
 

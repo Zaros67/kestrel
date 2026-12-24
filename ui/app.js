@@ -131,7 +131,20 @@ function fader(id, parent, name, icon) {
     post({ t: 'hidden', v: h }); drawAudio();
   };
   s.upd = d => { s.m = d.m; f.classList.toggle('mu', d.m); const hid = (cfg.hidden || []).includes(id); f.classList.toggle('hid', hid); setIco(b.firstElementChild, editing && id.startsWith('app:') ? hid ? 'plus' : 'x' : (icon === 'mic' ? 'mic' : 'spk') + (d.m ? '0' : '')); s.set(d.v); };
+  s.q = vt.children[1]; s.p = s.to = s.n = 0;
   faders.set(id, s); return s;
+}
+// Jauges de niveau : 20 images/s au plus (chaque image coûte du processeur), et plus aucun rendu une fois en place ou hors de vue.
+// Une transition CSS suivrait l'écran principal (240 Hz) et ne s'arrêterait jamais, chaque niveau relançant la précédente.
+let levels = {}, lvTimer = 0;
+const lvRun = () => { if (!lvTimer) lvTimer = setInterval(lvStep, 50); };
+function lvStep() {
+  let more = false;
+  if (!page && !Z.on) for (const [id, s] of faders) {
+    const to = levels[id] || 0; if (to !== s.to) { s.to = to; s.n = 2; }
+    if (s.n) { s.p += (s.to - s.p) / s.n--; s.q.style.setProperty('--p', s.p); more = more || s.n > 0; }
+  }
+  if (!more) { clearInterval(lvTimer); lvTimer = 0; }
 }
 function icon(id) { const s = faders.get(id); if (s && icons[id] && !s.hasIcon) { const i = el('img'); i.src = icons[id]; i.alt = ''; s.ic.replaceChildren(i); s.hasIcon = true; } }
 function drawAudio() {
@@ -365,7 +378,7 @@ const Z = (() => {
     const z = $('zz'); z.classList.add('in'); z.hidden = false; tick(); info(); run(); requestAnimationFrame(() => requestAnimationFrame(() => { z.classList.remove('in'); document.body.classList.add('zzz'); }));
   }
   function hide() {
-    if (!on) return; on = false; idle = Date.now(); cancelAnimationFrame(raf); document.body.classList.remove('zzz'); const z = $('zz'); z.classList.add('in'); setTimeout(() => { if (!on) z.hidden = true; }, calm ? 0 : 350);
+    if (!on) return; on = false; idle = Date.now(); lvRun(); cancelAnimationFrame(raf); document.body.classList.remove('zzz'); const z = $('zz'); z.classList.add('in'); setTimeout(() => { if (!on) z.hidden = true; }, calm ? 0 : 350);
   }
   addEventListener('pointerdown', () => { idle = Date.now(); }, true);
   addEventListener('keydown', () => { idle = Date.now(); }, true);
@@ -479,6 +492,7 @@ function drawStats(d) {
     S.append(s);
   }
   if (!$('sens').hidden) drawSens();
+  graphs(d);
   Z.info();
 }
 function drawSens() {
@@ -495,13 +509,67 @@ function drawSens() {
   if (gpu) col('gpu', 'Carte graphique', gpu.temp, '°C', [['Charge', pc(gpu.load)], ['Ventilateur', rpm(gpu.fan)], ['Puissance', gpu.watt == null ? '--' : gpu.watt + ' W' + (gpu.limit ? ' / ' + gpu.limit + ' max' : '')], ['Mémoire vidéo', gpu.total ? go(gpu.used) + ' / ' + go(gpu.total) : '--']]);
   col('ram', 'Mémoire', ram.load, '%', [['Utilisée', go(ram.used)], ['Totale', go(ram.total)]]);
 }
+/* ---- deuxième page : graphiques des 5 dernières minutes, un relevé toutes les 2 secondes ---- */
+const GN = 150, ghz = v => (v / 1000).toFixed(2).replace('.', ',');
+// titre, unité, bas et haut de l'échelle, repères, courbes : [nom, couleur, valeur, texte, seuil rouge]
+const GDEF = [
+  ['Températures', '°C', 30, 105, [40, 60, 80, 100], [['Processeur', '--ac', d => d.cpu.temp, String, HOT.cpu], ['Carte graphique', '--fg', d => d.gpu && d.gpu.temp, String, HOT.gpu]]],
+  ['Utilisation', '%', 0, 100, [25, 50, 75], [['Processeur', '--ac', d => d.cpu.load, String], ['Carte graphique', '--fg', d => d.gpu && d.gpu.load, String]]],
+  ['Puissance', 'W', 0, 180, [50, 100, 150], [['Processeur', '--ac', d => d.cpu.watt, String], ['Carte graphique', '--fg', d => d.gpu && d.gpu.watt, String]]],
+  ['SSD', '°C', 20, 90, [], [['', '--ac', d => d.ssd, String, 80]]],
+  ['Ventilateurs', 'tr/min', 0, 7000, [], [['CPU', '--ac', d => d.cpu.fan, v => v.toLocaleString('fr-FR')], ['GPU', '--fg', d => d.gpu && d.gpu.fan, v => v.toLocaleString('fr-FR')]]],
+  ['Fréquence CPU', 'GHz', 0, 5500, [], [['', '--ac', d => d.cpu.mhz, ghz]]],
+  ['Fréquence GPU', 'GHz', 0, 3200, [], [['', '--fg', d => d.gpu && d.gpu.mhz, ghz]]],
+  ['Mémoire', '%', 0, 100, [], [['', '--ac', d => d.ram.load, String]]],
+  ['Mémoire vidéo', '%', 0, 100, [], [['', '--fg', d => d.gpu && d.gpu.total ? Math.round(d.gpu.used * 100 / d.gpu.total) : null, String]]]
+].map(([title, unit, lo, hi, marks, lines], i) => {
+  const big = i < 3, two = lines.length > 1, c = el('div', 'g' + (big ? ' xl' : '')), h = el('div', 'gh'), note = el('em'), p = el('div', 'gp'), s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', `0 0 ${GN - 1} 100`); s.setAttribute('preserveAspectRatio', 'none');
+  h.append(el('span', '', title), el('i'), note);
+  for (const m of marks) { const u = el('u', '', String(m)); u.style.top = 100 - (m - lo) * 100 / (hi - lo) + '%'; p.append(u); }
+  const L = lines.map(([name, col, get, fmt, hot]) => {
+    const path = document.createElementNS(NS, 'path'), v = el('b', 'gv'); path.style.stroke = `var(${col})`; s.prepend(path);
+    if (two) { const k = el('span', 'gk', big ? name : ''); k.style.setProperty('--k', `var(${col})`); h.append(k); }
+    h.append(v); return { get, fmt, hot, path, v, h: [] };
+  });
+  p.append(s); c.append(h, p); $('graph').append(c); return { unit, lo, hi, L, note, two, big };
+});
+function graphs(d) {
+  for (const g of GDEF) for (const l of g.L) { const v = l.get(d); l.h.push(v == null ? null : v); if (l.h.length > GN) l.h.shift(); }
+  if (!$('graph').hidden) drawGraphs();
+}
+function drawGraphs() {
+  if (!sens) return;
+  for (const g of GDEF) for (const l of g.L) {
+    const v = l.h[l.h.length - 1]; l.v.textContent = v == null ? '--' : l.fmt(v); if (v != null && (g.big || !g.two)) l.v.append(el('small', '', g.unit)); l.v.classList.toggle('hot', !!l.hot && v >= l.hot);
+    let up = true, s = ''; l.h.forEach((v, i) => { if (v == null) { up = true; return; } s += `${up ? 'M' : 'L'}${GN - l.h.length + i},${100 - clamp((v - g.lo) * 100 / (g.hi - g.lo), 0, 100)}`; up = false; });
+    l.path.setAttribute('d', s);
+  }
+  const b = sens.gpu && sens.gpu.brake, n = GDEF[2].note; setText(GDEF[0].note, '5 dernières minutes');
+  setText(n, b === 'chaleur' ? 'GPU bridé par la chaleur' : b ? 'GPU à sa limite de puissance' : ''); n.classList.toggle('hot', b === 'chaleur');
+}
+let page = 0, swipe = null, swiped = 0;
+function goPage(p) {
+  p = clamp(p, 0, 1); if (p === page) return;
+  const [a, b] = [document.querySelector('main'), $('graph')], n = p ? b : a; page = p; a.hidden = !!p; b.hidden = !p;
+  n.classList.remove('inl', 'inr'); n.classList.add(p ? 'inr' : 'inl'); [...$('dots').children].forEach((x, i) => x.classList.toggle('on', i === p)); if (p) drawGraphs(); else lvRun();
+}
+const bar = document.querySelector('.bar');
+bar.addEventListener('pointerdown', e => { swipe = { x: e.clientX, y: e.clientY }; });
+addEventListener('pointerup', e => {
+  if (!swipe) return; const x = e.clientX - swipe.x, y = e.clientY - swipe.y; swipe = null;
+  if (Math.abs(x) > 60 && Math.abs(x) > 2 * Math.abs(y)) { swiped = Date.now(); goPage(page + (x < 0 ? 1 : -1)); }
+});
+addEventListener('pointercancel', () => { swipe = null; });
+// Un glissement parti d'un bouton de la barre (mode ROG, réglages) ne doit pas l'actionner
+bar.addEventListener('click', e => { if (Date.now() - swiped < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
 $('stats').onclick = () => { $('sens').hidden = false; drawSens(); };
 
 /* ---- messages du moteur ---- */
 const H = {
   audio: d => { audio = d; drawAudio(); }, discord: d => { dc = d; drawDc(); Z.info(); }, media: d => { media = d; drawMedia(); drawEt(); Z.info(); }, cfg: d => { cfg = d; drawCfg(); },
   speak: d => { const s = mem.get(d.id); if (s) s.row.classList.toggle('sp', d.on); const m = (dc.members || []).find(m => m.id === d.id); if (m) m.speaking = d.on; },
-  peaks: d => { if (Z.on) return Z.peaks(d); for (const [id, s] of faders) s.vt.style.setProperty('--p', d[id] || 0); },
+  peaks: d => { levels = d; if (Z.on) Z.peaks(d); else if (!page) lvRun(); },
   icon: d => { icons[d.id] = d.src; if (d.id.startsWith('tile:')) drawTiles(); else icon(d.id); },
   apps: d => { apps = d; if (!$('ed').hidden) drawList(); }, toast: d => toast(d.msg, d.bad),
   pc: d => { pc = d; if (cfg.rgb && !picking) setAccent(d[0], d[1]); },

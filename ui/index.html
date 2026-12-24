@@ -46,6 +46,7 @@
   <span id="pill" class="pill m">Démarrage</span>
   <div class="modes" id="modes" hidden><button data-v="2">Silencieux</button><button data-v="0">Performances</button><button data-v="1">Turbo</button></div>
   <svg class="logo" viewBox="0 0 1345 1148" aria-label="Blackhawk"><path class="lg-body" fill-rule="evenodd" d="M1073.4,740.4 L878.7,644.4 L684.7,924.7ZM502.4,501.1 L337.1,447.1 L249.4,319.7 L92.4,426.7 L72.1,545.7 L126.1,677.4 L146.7,569.1 L151.1,564.4 L293.7,501.1ZM977.7,190.7 L709.1,264.4 L600.1,410.1 L442.4,372.1 L368.4,421.7 L553.7,482.4 L596.7,535.1 L299.1,534.7 L194.7,581.1 L401.7,581.7 L683.1,727.7 L710.4,791.1 L709.7,794.1 L384.1,622.1 L472.7,756.7 L368.1,1076.1 L574.4,976.1 L835.4,629.4 L602.1,536.1 L873.1,587.7 L1273.1,785.7 L1145.7,498.7 L930.7,340.7 L1272.1,496.4ZM1063.4,72.1 L497.4,102.7 L296.1,236.1 L270.7,289.1 L351.7,407.4 L418.1,320.7 L938.7,137.7Z"/><path class="lg-eye" d="M620.1,289.1 L502.4,339.4 L580.7,367.1Z"/></svg>
+  <div class="dots" id="dots"><i class="on"></i><i></i></div>
   <button class="stats m" id="stats" aria-label="Capteurs"></button>
   <button id="clock" aria-label="Passer en veille">--:--</button>
   <button class="ib" id="pinb"><svg><use href="#pin"/></svg></button>
@@ -81,6 +82,8 @@
     <div class="tiles" id="tiles"></div>
   </section>
 </main>
+
+<section class="graph" id="graph" hidden></section>
 
 <div class="sheet" id="outs" hidden><div class="card"><h1><span>Sortie audio</span><i></i><button class="ib x"><svg><use href="#x"/></svg></button></h1><div class="outlist" id="outlist"></div></div></div>
 

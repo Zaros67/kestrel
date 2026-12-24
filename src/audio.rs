@@ -107,10 +107,9 @@ impl Mixer {
         }).collect();
         json!({"outs": self.outs.iter().map(|o| json!({"id": o.0, "name": o.1, "def": o.2})).collect::<Vec<_>>(), "master": ep(&self.out), "mic": ep(&self.mic), "apps": apps})
     }
-    unsafe fn peaks(&mut self) -> (Map<String, Value>, bool) {
+    unsafe fn peaks(&mut self) -> Map<String, Value> {
         let mut m = Map::new();
-        let mut any = false;
-        let mut put = |k: &str, v: f32| { if v > 0.004 { any = true; m.insert(k.into(), json!((v.min(1.).sqrt() * 100.).round() / 100.)); } };
+        let mut put = |k: &str, v: f32| { if v > 0.004 { m.insert(k.into(), json!((v.min(1.).sqrt() * 100.).round() / 100.)); } };
         for (k, e) in [("master", &self.out), ("mic", &self.mic)] { if let Some(t) = e.as_ref().and_then(|e| e.meter.as_ref()) { put(k, t.GetPeakValue().unwrap_or(0.)); } }
         let now: Vec<Vec<f32>> = self.apps.iter().map(|a| a.ses.iter().map(|s| s.meter.as_ref().and_then(|m| m.GetPeakValue().ok()).unwrap_or(0.)).collect()).collect();
         for (i, a) in self.apps.iter().enumerate() {
@@ -125,7 +124,7 @@ impl Mixer {
             }
             put(&a.id, own);
         }
-        (m, any)
+        m
     }
     unsafe fn apply(&mut self, c: Cmd) -> Result<()> {
         let null = std::ptr::null();
@@ -157,7 +156,7 @@ pub fn run(rx: Receiver<Cmd>, shell: Sender<shell::Cmd>, mut meters: bool, emit:
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let en: IMMDeviceEnumerator = match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) { Ok(e) => e, Err(e) => { log(&format!("Audio indisponible : {e}")); return; } };
         let mut m = Mixer { en, out: None, mic: None, outs: vec![], apps: vec![], names: HashMap::new(), taps: HashMap::new(), shell };
-        let (mut last, mut scan, mut poll, mut loud) = (Value::Null, Instant::now() - Duration::from_secs(9), Instant::now() - Duration::from_secs(9), false);
+        let (mut last, mut scan, mut poll, mut sent) = (Value::Null, Instant::now() - Duration::from_secs(9), Instant::now() - Duration::from_secs(9), Map::new());
         let mut warned = false;
         loop {
             if scan.elapsed() > Duration::from_millis(1500) {
@@ -165,11 +164,11 @@ pub fn run(rx: Receiver<Cmd>, shell: Sender<shell::Cmd>, mut meters: bool, emit:
                 scan = Instant::now();
             }
             if poll.elapsed() > Duration::from_millis(230) { poll = Instant::now(); let s = m.state(); if s != last { emit.send("audio", s.clone()); last = s; } }
-            if meters { let (p, any) = m.peaks(); if any || loud { emit.send("peaks", Value::Object(p)); } loud = any; }
+            if meters { let p = m.peaks(); if p != sent { emit.send("peaks", Value::Object(p.clone())); sent = p; } }
             let mut next = rx.recv_timeout(Duration::from_millis(if meters { 85 } else { 230 }));
             loop {
                 match next {
-                    Ok(Cmd::Meters(b)) => { meters = b; emit.send("peaks", json!({})); }
+                    Ok(Cmd::Meters(b)) => { meters = b; sent.clear(); emit.send("peaks", json!({})); }
                     Ok(c) => { if let Err(e) = m.apply(c) { log(&format!("Audio : réglage refusé, {e}")); emit.toast("Windows a refusé ce réglage audio"); } poll = Instant::now() - Duration::from_secs(9); }
                     Err(RecvTimeoutError::Disconnected) => return,
                     Err(_) => break,

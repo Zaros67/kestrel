@@ -24,10 +24,10 @@ use tao::{
     window::{Window, WindowBuilder},
 };
 use tray_icon::{menu::{Menu, MenuEvent, MenuItem}, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use windows::Win32::{Foundation::{POINT, GetLastError, ERROR_ALREADY_EXISTS, HWND}, System::Threading::CreateMutexW, UI::WindowsAndMessaging::{SetWindowPos, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, GetCursorPos, GetForegroundWindow, IsWindow, SetForegroundWindow}};
+use windows::Win32::{Foundation::{POINT, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND}, System::{Power::{PowerSettingRegisterNotification, DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, POWERBROADCAST_SETTING}, SystemServices::GUID_CONSOLE_DISPLAY_STATE, Threading::CreateMutexW}, UI::WindowsAndMessaging::{DEVICE_NOTIFY_CALLBACK, SetWindowPos, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, GetCursorPos, GetForegroundWindow, IsWindow, SetForegroundWindow}};
 use wry::{http::Response, WebContext, WebViewBuilder};
 
-pub enum Ev { Out(String, Value), In(String), Show, Quit }
+pub enum Ev { Out(String, Value), In(String), Show, Quit, Lit(bool) }
 
 #[derive(Clone)]
 pub struct Emit(EventLoopProxy<Ev>);
@@ -92,6 +92,15 @@ fn cfg_json(w: &Window, c: &Cfg) -> Value {
     v["screens"] = json!(screens);
     v["boot"] = json!(shell::boot_get());
     v
+}
+
+/// Fenêtre cachée ou écrans éteints : WebView2 ne le devine pas, il faut lui dire de ne plus rien dessiner
+fn render(v: &wry::WebView, au: &Sender<audio::Cmd>, on: bool, meters: bool) { let _ = v.set_visible(on); let _ = au.send(audio::Cmd::Meters(on && meters)); }
+
+/// Appelé par Windows quand les écrans s'éteignent (0), s'allument (1) ou baissent (2)
+unsafe extern "system" fn lit(ctx: *const std::ffi::c_void, _: u32, set: *const std::ffi::c_void) -> u32 {
+    let _ = (*(ctx as *const EventLoopProxy<Ev>)).send_event(Ev::Lit((*(set as *const POWERBROADCAST_SETTING)).Data[0] != 0));
+    0
 }
 
 /// Couleur « #RRGGBB »
@@ -178,6 +187,13 @@ fn main() {
     let p = el.create_proxy();
     TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { let _ = p.send_event(Ev::Show); }));
 
+    // Gardés jusqu'à la fin du programme : Windows s'en sert à chaque changement
+    let sub = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS { Callback: Some(lit), Context: Box::into_raw(Box::new(el.create_proxy())) as _ }));
+    let mut reg = std::ptr::null_mut();
+    let e = unsafe { PowerSettingRegisterNotification(&GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_CALLBACK, HANDLE(sub as *mut _ as _), &mut reg) };
+    if e.is_err() { log(&format!("Extinction des écrans non suivie : {e:?}")); }
+    let mut awake = true;
+
     let me_hwnd = HWND(win.hwnd() as _);
     let (mut ready, mut typing, mut front, mut check) = (false, false, HWND::default(), Instant::now());
     let mut mouse = None; // dernière position de la souris hors de Kestrel
@@ -196,8 +212,9 @@ fn main() {
                 // Écran branché, débranché ou réglé autrement : on se replace
                 if check.elapsed() > Duration::from_secs(3) { check = Instant::now(); if win.is_visible() { place(&win, &c); } }
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => win.set_visible(false),
-            Event::UserEvent(Ev::Show) => { win.set_visible(true); place(&win, &c); layer(me_hwnd, c.top, true); }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => { win.set_visible(false); render(&view, &au, false, c.meters); }
+            Event::UserEvent(Ev::Lit(b)) => if b != awake { awake = b; render(&view, &au, b && win.is_visible(), c.meters); },
+            Event::UserEvent(Ev::Show) => { win.set_visible(true); render(&view, &au, awake, c.meters); place(&win, &c); layer(me_hwnd, c.top, true); }
             Event::UserEvent(Ev::Quit) => { log("Kestrel s’arrête"); *flow = ControlFlow::Exit; }
             Event::UserEvent(Ev::Out(t, d)) => {
                 if t == "stats" { if let Some(m) = d["mode"].as_u64().map(|m| m as u32) { if c.mode != Some(m) || c.mode_boot.abs_diff(cfg::boot_time()) >= 120 { c.mode = Some(m); c.mode_boot = cfg::boot_time(); cfg::save(&c); } } }
@@ -248,7 +265,7 @@ fn main() {
                     "tiles" => if let Ok(t) = serde_json::from_value::<Vec<Tile>>(v.clone()) { c.tiles = t; cfg::save(&c); icons(&c, &sh); },
                     "opt" => { match m["k"].as_str() { Some("top") => { c.top = b; layer(me_hwnd, b, false); } Some("meters") => { c.meters = b; let _ = au.send(audio::Cmd::Meters(b)); } Some("rgb") => { c.rgb = b; let _ = led.send(b); } Some("color_icons") => c.color_icons = b, Some("boot") => shell::boot_set(b), _ => {} } cfg::save(&c); refresh(&c); }
                     "screen" => { c.screen = s; cfg::save(&c); place(&win, &c); refresh(&c); }
-                    "hide" => win.set_visible(false),
+                    "hide" => { win.set_visible(false); render(&view, &au, false, c.meters); }
                     "quit" => { log("Kestrel s’arrête"); *flow = ControlFlow::Exit; }
                     _ => {}
                 }
