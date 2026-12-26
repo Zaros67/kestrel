@@ -1,21 +1,22 @@
 //! Capteurs toutes les 2 secondes : charge et températures du processeur et de la carte graphique, ventilateurs, mémoire.
-//! Mode ROG (silencieux, performances, turbo) : un seul nombre écrit dans le firmware, au même endroit qu'Armoury Crate.
 //! Processeur et ventilateurs : pilote ASUS (ATKACPI), en lecture seule. Carte graphique : NVML (pilote NVIDIA).
 //! Watts et fréquence du processeur : compteurs de Windows (PDH). Température du SSD : donnée par le disque lui-même.
+//! Batterie de la souris ROG : dernière valeur écrite par Armoury Crate dans son journal, lue sans rien demander à la souris.
+//! Réseau : débit reçu par les cartes réelles ; ping vers 1.1.1.1, seulement quand la page des graphiques est à l'écran.
 use crate::{cfg::log, Emit};
 use nvml_wrapper::{bitmasks::device::ThrottleReasons, enum_wrappers::device::{Clock, TemperatureSensor}, Nvml};
 use serde_json::json;
-use std::{sync::mpsc::{Receiver, RecvTimeoutError}, time::Duration};
+use std::{sync::{atomic::{AtomicBool, Ordering}, mpsc::{Receiver, RecvTimeoutError}}, time::{Duration, Instant}};
 use windows::{core::{w, PCWSTR}, Win32::{
     Foundation::{CloseHandle, FILETIME, GENERIC_READ, GENERIC_WRITE, HANDLE},
+    NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY, MIB_IF_TABLE2},
     Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING},
-    System::{IO::DeviceIoControl, Ioctl::IOCTL_STORAGE_QUERY_PROPERTY, Performance::{PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterValue, PdhOpenQueryW, PDH_FMT, PDH_FMT_COUNTERVALUE, PDH_HCOUNTER, PDH_HQUERY}, Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS}, SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX}, Threading::GetSystemTimes},
+    System::{IO::DeviceIoControl, Ioctl::IOCTL_STORAGE_QUERY_PROPERTY, Performance::{PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterValue, PdhOpenQueryW, PDH_FMT, PDH_FMT_COUNTERVALUE, PDH_HCOUNTER, PDH_HQUERY}, SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX}, Threading::GetSystemTimes},
 }};
 
 const CPU_TEMP: u32 = 0x0012_0094;
 const CPU_FAN: u32 = 0x0011_0013;
 const GPU_FAN: u32 = 0x0011_0014;
-const MODE: u32 = 0x0012_0075; // 0 performances, 1 turbo, 2 silencieux
 
 struct Asus(HANDLE);
 impl Asus {
@@ -23,21 +24,16 @@ impl Asus {
         unsafe { CreateFileW(w!(r"\\.\ATKACPI"), (GENERIC_READ | GENERIC_WRITE).0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None) }
             .map(Asus).map_err(|e| log(&format!("Capteurs ASUS indisponibles : {e}"))).ok()
     }
-    fn call(&self, method: u32, id: u32, arg: u32) -> Option<u32> {
-        let mut i = [0u8; 16];
-        for (k, v) in [method, 8, id, arg].iter().enumerate() { i[k * 4..k * 4 + 4].copy_from_slice(&v.to_le_bytes()); }
-        let (mut o, mut n) = ([0u8; 16], 0u32);
-        unsafe { DeviceIoControl(self.0, 0x0022_240C, Some(i.as_ptr() as _), 16, Some(o.as_mut_ptr() as _), 16, Some(&mut n), None).ok()?; }
-        Some(u32::from_le_bytes(o[..4].try_into().ok()?))
-    }
     /// Méthode « DSTS » : lecture d'un état
     fn get(&self, id: u32) -> Option<u32> {
-        let v = self.call(0x5354_5344, id, 0)?;
+        let mut i = [0u8; 16];
+        for (k, v) in [0x5354_5344, 8, id, 0].iter().enumerate() { i[k * 4..k * 4 + 4].copy_from_slice(&v.to_le_bytes()); }
+        let (mut o, mut n) = ([0u8; 16], 0u32);
+        unsafe { DeviceIoControl(self.0, 0x0022_240C, Some(i.as_ptr() as _), 16, Some(o.as_mut_ptr() as _), 16, Some(&mut n), None).ok()?; }
+        let v = u32::from_le_bytes(o[..4].try_into().ok()?);
         // Bit 16 levé = capteur présent
         (v & 0x1_0000 != 0).then_some(v & 0xFFFF)
     }
-    /// Méthode « DEVS » : écriture. Réservée au mode, avec ses trois valeurs d'usine
-    fn set_mode(&self, m: u32) -> bool { m <= 2 && self.call(0x5356_4544, MODE, m) == Some(1) }
     fn fan(&self, id: u32) -> Option<u32> { self.get(id).filter(|v| *v <= 120).map(|v| v * 100) }
 }
 
@@ -83,19 +79,62 @@ fn ssd_temp() -> Option<i16> {
     (n >= 28 && u16::from_le_bytes([o[12], o[13]]) > 0).then(|| i16::from_le_bytes([o[26], o[27]])).filter(|t| (1..=120).contains(t))
 }
 
-pub fn run(rx: Receiver<u32>, known: Option<u32>, emit: Emit) {
+const MOUSE_LOGS: &str = r"C:\ProgramData\ASUS\ARMOURY CRATE Diagnosis\MouseSDK";
+
+/// Dernier `<power>` du texte (0 à 100 ; -1 = souris éteinte, ignoré) et l'horodatage de la ligne de journal qui le précède
+fn last_power(log: &str) -> Option<(u8, &str)> {
+    let mut at = "";
+    let mut hit = None;
+    for l in log.lines() {
+        if l.len() >= 19 && l.as_bytes()[4] == b'-' && l.as_bytes()[13] == b':' && l.is_char_boundary(16) { at = &l[..16]; }
+        if let Some(p) = l.trim().strip_prefix("<power>").and_then(|r| r.strip_suffix("</power>")).and_then(|n| n.parse::<u8>().ok()).filter(|p| *p <= 100) { hit = Some((p, at)); }
+    }
+    hit
+}
+
+/// Batterie de la souris d'après les trois journaux les plus récents d'Armoury Crate : pourcentage et « AAAA-MM-JJ HH:MM »
+fn mouse_battery() -> Option<serde_json::Value> {
+    let mut f: Vec<_> = std::fs::read_dir(MOUSE_LOGS).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "log")).collect();
+    f.sort();
+    f.iter().rev().take(3).find_map(|p| { let b = std::fs::read(p).ok()?; let s = String::from_utf8_lossy(&b); last_power(&s).map(|(p, at)| json!({"pct": p, "at": at})) })
+}
+
+/// Levé par la page tant que les graphiques sont à l'écran
+pub static PING: AtomicBool = AtomicBool::new(false);
+
+/// Octets reçus depuis le démarrage par les cartes réseau réelles en service
+fn received() -> Option<u64> {
+    let mut t: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+    unsafe {
+        if GetIfTable2(&mut t).is_err() || t.is_null() { return None; }
+        let rows = std::slice::from_raw_parts((*t).Table.as_ptr(), (*t).NumEntries as usize);
+        // Bit 0 : carte matérielle (les filtres et cartes virtuelles recomptent le même trafic) ; état 1 : en service
+        let n = rows.iter().filter(|r| r.InterfaceAndOperStatusFlags._bitfield & 1 != 0 && r.OperStatus.0 == 1).map(|r| r.InOctets).sum();
+        FreeMibTable(t as _);
+        Some(n)
+    }
+}
+
+/// Aller-retour jusqu'à 1.1.1.1 en millisecondes ; rien si pas de réponse en 800 ms
+fn ping(h: HANDLE) -> Option<u32> {
+    let (data, mut out) = ([0u8; 8], [0u8; 64]);
+    let n = unsafe { IcmpSendEcho(h, u32::from_ne_bytes([1, 1, 1, 1]), data.as_ptr() as _, 8, None, out.as_mut_ptr() as _, 64, 800) };
+    let r = unsafe { std::ptr::read_unaligned(out.as_ptr() as *const ICMP_ECHO_REPLY) };
+    (n > 0 && r.Status == 0).then_some(r.RoundTripTime.max(1))
+}
+
+pub fn run(rx: Receiver<()>, emit: Emit) {
     let nv = Nvml::init().map_err(|e| log(&format!("Carte graphique : {e}"))).ok();
     let asus = Asus::open();
     let pdh = Pdh::open();
-    let (mut ssd, mut turn) = (None, 0u32);
+    let (mut ssd, mut bat, mut turn) = (None, None, 0u32);
     let u = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
     let mut old = (0u64, 0u64);
     let mut told = false;
-    let mut watch: Option<(std::time::Instant, Vec<u64>)> = None;
-    // Le firmware ne dit pas toujours le mode en cours : « sure » passe à vrai quand une relecture l'a prouvé
-    let (mut asked, mut sure): (Option<u32>, Option<bool>) = (known, None);
-    let mode_ok = asus.as_ref().is_some_and(|a| a.get(MODE).is_some());
+    let icmp = unsafe { IcmpCreateFile() }.ok();
+    let mut seen: Option<(u64, Instant)> = None;
     loop {
+        let start = Instant::now();
         let (mut i, mut k, mut us) = Default::default();
         let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
         unsafe { let _ = GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut us)); let _ = GlobalMemoryStatusEx(&mut m); }
@@ -106,6 +145,7 @@ pub fn run(rx: Receiver<u32>, known: Option<u32>, emit: Emit) {
         let a = |f: &dyn Fn(&Asus) -> Option<u32>| asus.as_ref().and_then(f);
         let (watt, mhz) = pdh.as_ref().map_or((None, None), Pdh::read);
         if turn % 5 == 0 { ssd = ssd_temp(); } // toutes les 10 secondes
+        if turn % 150 == 0 { bat = mouse_battery(); } // toutes les 5 minutes
         turn = turn.wrapping_add(1);
         let cpu = json!({"load": load, "watt": watt, "mhz": mhz, "temp": a(&|x| x.get(CPU_TEMP).filter(|t| (1..=115).contains(t))), "fan": a(&|x| x.fan(CPU_FAN))});
         let gpu = nv.as_ref().and_then(|n| n.device_by_index(0).ok()).map(|d| {
@@ -117,34 +157,35 @@ pub fn run(rx: Receiver<u32>, known: Option<u32>, emit: Emit) {
             json!({"mhz": d.clock_info(Clock::Graphics).ok(), "brake": brake, "load": d.utilization_rates().ok().map(|r| r.gpu), "temp": d.temperature(TemperatureSensor::Gpu).ok(), "fan": a(&|x| x.fan(GPU_FAN)),
                 "watt": d.power_usage().ok().map(|p| (p + 500) / 1000), "limit": d.enforced_power_limit().ok().map(|p| (p + 500) / 1000), "used": mem.as_ref().map(|m| m.used), "total": mem.as_ref().map(|m| m.total)})
         });
-        let read = a(&|x| x.get(MODE)).filter(|m| *m <= 2);
-        if sure.is_none() && read.is_some_and(|m| m > 0) { sure = Some(true); }
-        let mode = if sure == Some(true) { read } else { asked };
-        let v = json!({"mode": mode, "mode_ok": mode_ok, "cpu": cpu, "gpu": gpu, "ssd": ssd, "ram": {"load": m.dwMemoryLoad, "used": m.ullTotalPhys - m.ullAvailPhys, "total": m.ullTotalPhys}});
+        let now = received().map(|b| (b, Instant::now()));
+        // Mégabits par seconde depuis le relevé précédent, au dixième
+        let down = now.zip(seen).map(|((b, t), (b0, t0))| (b.saturating_sub(b0) as f64 * 8e-5 / t.duration_since(t0).as_secs_f64().max(0.1)).round() / 10.0);
+        seen = now;
+        let png = if PING.load(Ordering::Relaxed) { icmp.and_then(ping) } else { None };
+        let v = json!({"bat": bat, "net": {"down": down, "ping": png}, "cpu": cpu, "gpu": gpu, "ssd": ssd, "ram": {"load": m.dwMemoryLoad, "used": m.ullTotalPhys - m.ullAvailPhys, "total": m.ullTotalPhys}});
         if !told { told = true; log(&format!("Capteurs, premier relevé : {v}")); }
-        // Preuve d'un changement de mode : relevés juste avant, puis après 5, 30, 60 et 120 secondes
-        let brief = format!("CPU {}% {}° {} tr/min · GPU {}% {}° {} tr/min, {} W sur {} W max", v["cpu"]["load"], v["cpu"]["temp"], v["cpu"]["fan"], v["gpu"]["load"], v["gpu"]["temp"], v["gpu"]["fan"], v["gpu"]["watt"], v["gpu"]["limit"]);
-        if let Some((t, left)) = &mut watch {
-            if left.first().is_some_and(|s| t.elapsed().as_secs() >= *s) { log(&format!("  après {} s : {brief}", left.remove(0))); }
-            if left.is_empty() { watch = None; }
-        }
         emit.send("stats", v);
-        let m = match rx.recv_timeout(Duration::from_secs(2)) { Ok(m) => m, Err(RecvTimeoutError::Timeout) => continue, Err(_) => return };
-        let mut p = SYSTEM_POWER_STATUS::default();
-        if m == 1 && unsafe { GetSystemPowerStatus(&mut p) }.is_ok() && p.ACLineStatus == 0 { emit.toast("Turbo demande le chargeur branché"); continue; }
-        let ok = asus.as_ref().is_some_and(|a| a.set_mode(m));
-        std::thread::sleep(Duration::from_millis(400));
-        let back = asus.as_ref().and_then(|a| a.get(MODE));
-        let n = ["Performances", "Turbo", "Silencieux"].get(m as usize).unwrap_or(&"?");
-        log(&format!("Mode ROG : {n} demandé, accepté {ok}, relu {back:?}\n  avant : {brief}"));
-        watch = Some((std::time::Instant::now(), vec![5, 30, 60, 120]));
-        if ok { asked = Some(m); if back != Some(m) { sure = Some(false); } else if m > 0 { sure = Some(true); } }
-        else { emit.toast("Le PC a refusé ce mode"); }
+        if rx.recv_timeout(Duration::from_secs(2).saturating_sub(start.elapsed())) != Err(RecvTimeoutError::Timeout) { return; }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn batterie() {
+        let log = "2026-12-26 01:34:47,963 [x]-enter\n                <power>87</power>\n2026-12-26 02:00:00,000 [x]-y\n  <power>-1</power>\n";
+        assert_eq!(super::last_power(log), Some((87, "2026-12-26 01:34")));
+        assert_eq!(super::last_power("rien"), None);
+        println!("souris : {:?}", super::mouse_battery());
+    }
+    /// Sur le vrai PC, en ligne : le compteur d'octets avance et 1.1.1.1 répond
+    #[test]
+    fn reseau() {
+        let a = super::received().unwrap();
+        let p = super::ping(unsafe { super::IcmpCreateFile() }.unwrap());
+        println!("{a} octets reçus, ping {p:?} ms");
+        assert!(a > 0 && (1..800).contains(&p.unwrap()) && super::received().unwrap() >= a);
+    }
     /// Sur le vrai PC : les relevés existent et restent plausibles
     #[test]
     fn capteurs() {

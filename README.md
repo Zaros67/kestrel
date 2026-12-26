@@ -6,18 +6,21 @@
 
 ![Kestrel](docs/kestrel.png)
 
+![Graphiques](docs/graphiques.png)
+
 > Projet perso, partagé tel quel, sans support : si ça te sert, tant mieux.
 > Personal project, shared as is, no support. Not affiliated with ASUS, Discord, NVIDIA or Home Assistant.
 
 ## Ce que ça fait
-- **Discord** : micro, casque, salon en cours, volume de chaque personne
-- **Mixeur Windows** : volume par appli, sortie audio, niveaux en direct
+- **Discord** : micro, casque, salon en cours, volume de chaque personne, message quand quelqu'un rejoint ou quitte le salon
+- **Mixeur Windows** : volume par appli, sortie audio
 - **Lecture en cours** : titre, pochette, commandes
 - **Tuiles** : applis, sites, raccourcis clavier, captures (Windows ou ShareX), clip NVIDIA
-- **Températures**, charges et ventilateurs ; modes Silencieux, Performances et Turbo sur PC portable ASUS
-- **Graphiques** des 5 dernières minutes, en glissant sur la barre du haut : températures (SSD compris), utilisation, watts, fréquences, ventilateurs, mémoire
+- **Températures**, charges et ventilateurs
+- **Graphiques** des 5 dernières minutes, par l'onglet ou en glissant sur la barre du haut : températures (SSD compris), utilisation, watts, fréquences, ventilateurs, mémoire, ping et débit
 - **Lumières** Home Assistant : luminosité, couleurs, ambiances
-- Couleurs reprises d'Armoury Crate, écran de veille, et le jeu garde le clavier quand tu touches le panneau
+- **Batterie de la souris ROG** : dernière valeur notée par Armoury Crate dans son journal
+- Couleurs reprises d'Armoury Crate, écran de veille avec les personnes du vocal, et le jeu garde le clavier quand tu touches le panneau
 
 Rust et WebView2, un seul exe, aucune télémétrie.
 
@@ -58,9 +61,10 @@ Au départ, Kestrel prend tes 12 premières lumières et 9 premières ambiances.
 - `switch` (rare) : pour une lampe à deux zones dont la lumière commande en fait tout l'appareil ; mets ici l'interrupteur de la zone
 
 ## À savoir
-- **Modes ROG** : changer de mode écrit dans le firmware ASUS, par le même pilote qu'Armoury Crate (`ATKACPI`). Essayé sur **un seul** PC portable ROG. Les boutons n'apparaissent que si le pilote répond ; à tes risques.
+- **Capteurs ASUS** : températures et ventilateurs sont lus par le pilote d'Armoury Crate (`ATKACPI`), sans rien y écrire.
+- **Ping** : mesuré vers `1.1.1.1` (Cloudflare), seulement quand la page des graphiques est à l'écran.
 - **EncoreTube** : liaison facultative avec [mon lecteur YouTube Music](https://github.com/Zaros67/encoretube). Sans lui, rien ne s'affiche.
 
 ## Licence
-Code sous [GPL-3.0](LICENSE) ou ultérieure. Le faucon (logo dans `ui/index.html`, icônes dans `assets/`) n'est pas couvert par cette licence : il reste à son auteur, mets le tien si tu publies une version modifiée.
+Code sous [GPL-3.0](LICENSE) ou ultérieure. Le faucon (logo dans `ui/index.html`, modèle 3D dans `ui/faucon.js`, icônes dans `assets/`) n'est pas couvert par cette licence : il reste à son auteur, mets le tien si tu publies une version modifiée.
 Polices Inter, Tektur et JetBrains Mono sous [SIL OFL 1.1](ui/fonts).

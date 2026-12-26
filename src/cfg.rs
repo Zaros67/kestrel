@@ -16,7 +16,6 @@ pub struct Tile {
 pub struct Cfg {
     pub tiles: Vec<Tile>,
     pub top: bool,
-    pub meters: bool,
     pub discord_id: String,
     /// Nom Windows de l'écran ; vide = trouver le XG129C tout seul
     pub screen: String,
@@ -30,9 +29,6 @@ pub struct Cfg {
     /// Minutes sans appui avant la veille, 0 = jamais
     pub sleep: u32,
     pub home: crate::home::Cfg,
-    /// Dernier mode ROG demandé, et l'heure de démarrage du PC à ce moment-là
-    pub mode: Option<u32>,
-    pub mode_boot: u64,
     /// Applis masquées dans le mixeur
     pub hidden: Vec<String>,
 }
@@ -46,15 +42,9 @@ impl Default for Cfg {
                 t("url", "Discord", "discord://-/"),
                 t("url", "Steam", "steam://open/main"), t("sys", "Tâches", "taskmgr"),
             ],
-            top: true, meters: true, discord_id: String::new(), screen: String::new(), accent: "#F7B145".into(), colors: vec![], color_icons: false, rgb: false, sleep: 3, home: Default::default(), mode: None, mode_boot: 0, hidden: vec![],
+            top: true, discord_id: String::new(), screen: String::new(), accent: "#F7B145".into(), colors: vec![], color_icons: false, rgb: false, sleep: 3, home: Default::default(), hidden: vec![],
         }
     }
-}
-
-/// Heure de démarrage de Windows, en secondes
-pub fn boot_time() -> u64 {
-    let up = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 1000;
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0).saturating_sub(up)
 }
 
 pub fn dir() -> PathBuf {

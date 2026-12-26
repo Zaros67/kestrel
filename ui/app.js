@@ -15,8 +15,9 @@ function fit() { document.body.style.zoom = Math.min(innerWidth / 1920, innerHei
 addEventListener('resize', fit); fit();
 
 /* ---- curseurs : le doigt gagne sur les valeurs reçues ---- */
+let held = 0; // doigts posés sur un curseur : la mise en page attend
 function slider(track, vertical, max, onval) {
-  const s = { v: 0, busy: 0, drag: false, set(v) { if (s.drag || Date.now() < s.busy) return; s.show(v); }, show(v) { s.v = v; track.style.setProperty('--v', clamp(v / max, 0, 1)); if (max === 200) track.classList.toggle('mid', v === 100); s.paint && s.paint(v); } };
+  const s = { v: 0, busy: 0, drag: false, set(v) { if (s.drag || Date.now() < s.busy) return; s.show(v); }, show(v) { s.v = v; track.style.setProperty('--v', clamp(v / max, 0, 1)); s.paint && s.paint(v); } };
   let last = 0, timer = 0, start = null;
   const send = () => { clearTimeout(timer); timer = 0; last = Date.now(); onval(s.v); };
   const move = e => {
@@ -36,7 +37,8 @@ function slider(track, vertical, max, onval) {
     const r = track.getBoundingClientRect();
     track.setPointerCapture(e.pointerId);
     // Glissement relatif : effleurer le curseur ne fait pas sauter le volume
-    start = { x: e.clientX, y: e.clientY, v: s.v, len: vertical ? r.height - 38 : r.width };
+    if (!start) held++;
+    start = { x: e.clientX, y: e.clientY, v: s.v, len: vertical ? r.height * 38 / 41 : r.width * .9 };
   });
   track.addEventListener('pointermove', e => start && move(e));
   const end = e => {
@@ -46,22 +48,42 @@ function slider(track, vertical, max, onval) {
       const at = (vertical ? (r.bottom - e.clientY) / r.height : (e.clientX - r.left) / r.width) * max;
       if (Math.abs(at - s.v) > max * .06) { s.show(clamp(s.v + (at > s.v ? 5 : -5), 0, max)); send(); }
     } else if (s.drag) { if (e.type === 'pointercancel') s.show(start.v); send(); }
-    start = null; s.drag = false; s.busy = Date.now() + 700;
+    start = null; s.drag = false; s.busy = Date.now() + 700; held--; if (late) layout();
   };
   track.addEventListener('pointerup', end); track.addEventListener('pointercancel', end);
   return s;
 }
 
+/* ---- mise en page de la page 1 : la place suit le nombre de gens en vocal et de curseurs ---- */
+let late = false, laid = '';
+function layout() {
+  // Jamais sous le doigt : on attend qu'il lâche le curseur
+  if (held > 0) { late = true; return; } late = false;
+  const voc = dc.st === 'ok' && !!dc.channel, n = voc ? dc.members.filter(m => !m.self).length : 0, apps = $('faders').querySelectorAll('.f').length;
+  const key = [voc, n, apps].join(); if (key === laid) return; const first = !laid; laid = key;
+  const W = 1802, PAD = 42, k = 2 + (apps || 1.9), wide = n > 4;
+  let a = !voc ? 440 : wide ? 820 : 550, b = Math.min(PAD + k * 148, W - a - 440), c = W - a - b;
+  // Place en trop : curseurs plus larges d'abord, puis lecture et tuiles, puis Discord
+  if (c > 660) { const x = Math.min(c - 660, Math.max(0, PAD + k * 190 - b)); b += x; c -= x; }
+  if (c > 760) { a += c - 760; c = 760; }
+  const M = document.querySelector('main'), rows = wide ? 1 + Math.ceil(n / 2) : 2 + Math.max(n, 1);
+  M.style.gridTemplateColumns = `${a}px ${b}px ${c}px`;
+  M.style.setProperty('--sw', Math.max(104, Math.floor((b - PAD - 1) / k)) + 'px');
+  $('dc').style.setProperty('--rh', clamp(Math.floor(372 / rows), 52, 76) + 'px'); $('dc').classList.toggle('wide', wide);
+  if (first) requestAnimationFrame(() => requestAnimationFrame(() => M.classList.add('go')));
+}
+
 /* ---- Discord ---- */
-const hrow = (parent, name, max, onval, cls) => {
+const hrow = (parent, name, max, onval, cls, icon) => {
   const r = el('div', 'h ' + (cls || '')), nm = el('span', 'nm', name), t = el('div', 'trk'), pc = el('span', 'pc');
   t.append(el('i')); if (max === 200) t.append(el('s')); t.append(el('u'));
-  r.append(nm, t, pc); parent.append(r);
+  if (icon) r.append(ico(icon)); r.append(nm, t, pc); parent.append(r);
   const s = slider(t, false, max, onval); s.paint = v => setText(pc, String(Math.round(v))); s.row = r; s.nm = nm; return s;
 };
-const dIn = hrow($('dcvols'), 'Ma voix', 100, v => post({ t: 'dc_in', v }));
-const dOut = hrow($('dcvols'), 'Les autres', 200, v => post({ t: 'dc_out', v }));
+const dIn = hrow($('dcvols'), 'Ma voix', 100, v => post({ t: 'dc_in', v }), '', 'mic');
+const dOut = hrow($('dcvols'), 'Les autres', 200, v => post({ t: 'dc_out', v }), '', 'cans');
 const mem = new Map();
+function face(tag, m) { const a = el(tag, 'av', m.avatar ? '' : m.name.slice(0, 1).toUpperCase()); if (m.avatar) a.style.backgroundImage = `url("${m.avatar}")`; return a; }
 $('bmic').onclick = () => dc.st === 'ok' ? post({ t: 'dc_mute', v: !(dc.mute || dc.deaf) }) : openSet();
 $('bdeaf').onclick = () => dc.st === 'ok' ? post({ t: 'dc_deaf', v: !dc.deaf }) : openSet();
 $('leave').onclick = () => post({ t: 'dc_leave' });
@@ -96,9 +118,8 @@ function drawDc() {
       let s = mem.get(m.id);
       if (!s) {
         s = hrow(box, m.name, 200, v => post({ t: 'dc_user', id: m.id, v }), 'mem');
-        s.av = el('button', 'av', m.avatar ? '' : m.name.slice(0, 1).toUpperCase());
+        s.av = face('button', m);
         s.av.setAttribute('aria-label', 'Couper ' + m.name);
-        if (m.avatar) s.av.style.backgroundImage = `url("${m.avatar}")`;
         s.av.onclick = () => post({ t: 'dc_umute', id: m.id, v: !s.muted }); s.row.prepend(s.av); mem.set(m.id, s);
       }
       s.muted = m.mute; setText(s.nm, m.name); s.nm.classList.toggle('q', m.smute); s.row.classList.toggle('mu', m.mute); s.row.classList.toggle('sp', m.speaking); s.set(m.vol);
@@ -107,61 +128,64 @@ function drawDc() {
   }
   const h = $('dcst'); h.classList.toggle('bad', dc.st === 'error');
   setText(h, { ok: 'Relié' + (dc.user ? ' à ' + dc.user : '') + '.', closed: 'Discord est fermé.', linking: 'En attente de ton accord dans Discord…', error: dc.msg || 'Liaison refusée.', off: '', setup: 'Pas encore relié.' }[dc.st]);
-  pill();
+  layout(); pill();
 }
 function pill() {
   const p = $('pill'), ok = dc.st === 'ok';
   const bad = ok && (dc.mute || dc.deaf) || !!(audio && audio.mic && audio.mic.m);
   p.classList.toggle('bad', bad);
-  setText(p, ok && dc.deaf ? 'Casque coupé' : ok && dc.mute ? 'Micro coupé' : audio && audio.mic && audio.mic.m ? 'Micro Windows coupé' : ok && dc.channel ? 'En vocal' : 'En ligne');
+  setText(p, ok && dc.deaf ? 'Casque coupé' : ok && dc.mute ? 'Micro coupé' : audio && audio.mic && audio.mic.m ? 'Micro Windows coupé' : ok && dc.channel ? 'En vocal' : 'En ligne'); corners();
+}
+
+/* ---- libellés des coins ---- */
+function corners() {
+  const s = (cfg.screens || []).find(s => s.on);
+  setText($('xtr'), `[//  Kestrel · ${Z.on ? 'veille' : 'panneau tactile'}]`);
+  // Batterie de la souris : dernière valeur notée par Armoury Crate, avec son heure (ou son jour si ce n'est pas aujourd'hui)
+  const b = sens && sens.bat, d = new Date(), day = b && b.at.slice(0, 10) === `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const bat = b ? `   [//  Souris ${b.pct} % · ${day ? b.at.slice(11) : b.at.slice(8, 10) + '/' + b.at.slice(5, 7)}]` : '';
+  setText($('xbl'), Z.on ? '[//  Toucher pour réveiller]' : (s ? `[//  ${s.label}]` : '') + bat);
+  setText($('xbr'), Z.on ? (dc.st === 'ok' && dc.channel ? 'En vocal ✱' : 'Hors vocal ✱') : `Page ${page + 1} sur 2 ✱`);
 }
 
 /* ---- mixeur ---- */
 const faders = new Map();
 function fader(id, parent, name, icon) {
-  const f = el('div', 'f'), ic = el('div', 'ic'), nm = el('div', 'nm', name), pc = el('div', 'pc'), vt = el('div', 'vt'), b = el('button', 'mt0');
-  ic.append(ico(icon)); vt.append(el('i'), el('q'), el('u')); b.append(ico(icon === 'mic' ? 'mic' : 'spk')); b.setAttribute('aria-label', 'Couper ' + name);
-  f.append(ic, nm, pc, vt, b); parent.append(f);
+  const f = el('div', 'f'), nm = el('div', 'nm', name), pc = el('div', 'pc'), vt = el('div', 'vt'), b = el('button', 'mt0');
+  vt.append(el('i'), el('u')); b.append(ico(icon)); b.setAttribute('aria-label', 'Couper ' + name);
+  f.append(pc, vt, nm, b); parent.append(f);
   const s = slider(vt, true, 100, v => post({ t: 'vol', id, v })); s.paint = v => setText(pc, String(Math.round(v)));
-  s.el = f; s.vt = vt; s.ic = ic; s.nm = nm;
+  s.el = f; s.b = b;
   b.onclick = () => {
     if (!editing) return post({ t: 'mute', id, v: !s.m });
     if (!id.startsWith('app:')) return;
     const h = cfg.hidden; h.includes(id) ? h.splice(h.indexOf(id), 1) : h.push(id);
     post({ t: 'hidden', v: h }); drawAudio();
   };
-  s.upd = d => { s.m = d.m; f.classList.toggle('mu', d.m); const hid = (cfg.hidden || []).includes(id); f.classList.toggle('hid', hid); setIco(b.firstElementChild, editing && id.startsWith('app:') ? hid ? 'plus' : 'x' : (icon === 'mic' ? 'mic' : 'spk') + (d.m ? '0' : '')); s.set(d.v); };
-  s.q = vt.children[1]; s.p = s.to = s.n = 0;
+  s.upd = d => {
+    s.m = d.m; f.classList.toggle('mu', d.m); const app = id.startsWith('app:'), hid = (cfg.hidden || []).includes(id); f.classList.toggle('hid', hid);
+    // Icône de l'appli quand tout va bien ; haut-parleur ou micro barré quand c'est coupé
+    const n = editing && app ? hid ? 'plus' : 'x' : d.m ? (icon === 'mic' ? 'mic0' : 'spk0') : app && icons[id] ? '' : icon, key = n || icons[id];
+    if (s.key !== key) { s.key = key; if (n) b.replaceChildren(ico(n)); else { const i = el('img'); i.src = key; i.alt = ''; b.replaceChildren(i); } }
+    s.set(d.v);
+  };
   faders.set(id, s); return s;
 }
-// Jauges de niveau : 20 images/s au plus (chaque image coûte du processeur), et plus aucun rendu une fois en place ou hors de vue.
-// Une transition CSS suivrait l'écran principal (240 Hz) et ne s'arrêterait jamais, chaque niveau relançant la précédente.
-let levels = {}, lvTimer = 0;
-const lvRun = () => { if (!lvTimer) lvTimer = setInterval(lvStep, 50); };
-function lvStep() {
-  let more = false;
-  if (!page && !Z.on) for (const [id, s] of faders) {
-    const to = levels[id] || 0; if (to !== s.to) { s.to = to; s.n = 2; }
-    if (s.n) { s.p += (s.to - s.p) / s.n--; s.q.style.setProperty('--p', s.p); more = more || s.n > 0; }
-  }
-  if (!more) { clearInterval(lvTimer); lvTimer = 0; }
-}
-function icon(id) { const s = faders.get(id); if (s && icons[id] && !s.hasIcon) { const i = el('img'); i.src = icons[id]; i.alt = ''; s.ic.replaceChildren(i); s.hasIcon = true; } }
 function drawAudio() {
   if (!audio) return;
   const shown = audio.apps.filter(a => editing || !(cfg.hidden || []).includes(a.id));
-  $('faders').classList.toggle('edit', editing); setText($('mixt'), editing ? 'Touche × pour masquer une appli' : 'Mixeur');
+  $('faders').classList.toggle('edit', editing); setText($('mixt'), editing ? '× pour masquer' : 'Mixeur');
   const F = $('fixed'), A = $('faders'), seen = new Set();
   const put = (id, d, parent, name, ic) => { if (!d) return; seen.add(id); (faders.get(id) || fader(id, parent, name, ic)).upd(d); };
-  put('master', audio.master, F, 'Général', 'cans'); put('mic', audio.mic, F, 'Micro', 'mic');
-  for (const a of shown) { put(a.id, a, A, a.name, 'app'); const s = faders.get(a.id); s.el.classList.toggle('idle', !a.active); icon(a.id); }
+  put('master', audio.master, F, 'Général', 'spk'); put('mic', audio.mic, F, 'Micro', 'mic');
+  for (const a of shown) { put(a.id, a, A, a.name, 'app'); const s = faders.get(a.id); s.el.classList.toggle('idle', !a.active); }
   for (const [id, s] of faders) if (!seen.has(id)) { s.el.remove(); faders.delete(id); }
   let e = A.querySelector('.empty');
   if (!shown.length && !e) { e = el('div', 'empty'); e.append(el('b', '', 'Aucune appli n’émet de son'), el('span', '', 'Chacune apparaît ici dès qu’elle en joue.')); A.append(e); } else if (shown.length && e) e.remove();
   const cur = audio.outs.find(o => o.def); setText($('outname'), cur ? cur.name : 'Aucune sortie');
   const L = $('outlist'); L.textContent = '';
   for (const o of audio.outs) { const b = el('button', o.def ? 'on' : '', o.name); b.onclick = () => { post({ t: 'out', id: o.id }); $('outs').hidden = true; }; L.append(b); }
-  pill();
+  layout(); pill();
 }
 $('outbtn').onclick = () => { $('outs').hidden = false; };
 
@@ -243,10 +267,10 @@ $('tleft').onclick = () => { cfg.tiles.splice(cur - 1, 0, cfg.tiles.splice(cur, 
 /* ---- réglages ---- */
 function openSet() { $('set').hidden = false; post({ t: 'focus', v: true }); }
 function closeSheets() { document.querySelectorAll('.sheet').forEach(s => s.hidden = true); if (document.activeElement) document.activeElement.blur(); post({ t: 'focus', v: false }); }
-document.querySelectorAll('.sheet').forEach(s => { s.querySelector('.x').onclick = closeSheets; s.addEventListener('click', e => e.target === s && closeSheets()); });
+document.querySelectorAll('.sheet').forEach(s => { s.querySelector('.cl').onclick = closeSheets; s.addEventListener('click', e => e.target === s && closeSheets()); });
 $('openset').onclick = openSet; $('devp').onclick = () => post({ t: 'devportal' });
 $('link').onclick = () => { const v = $('cid').value.trim(); /^\d{15,22}$/.test(v) ? post({ t: 'dc_link', id: v }) : toast('Le Client ID est une suite de 17 à 20 chiffres', true); };
-for (const k of ['top', 'boot', 'meters', 'color_icons']) $(k).onchange = e => post({ t: 'opt', k, v: e.target.checked });
+for (const k of ['top', 'boot', 'color_icons']) $(k).onchange = e => post({ t: 'opt', k, v: e.target.checked });
 $('rgbsync').onchange = e => { cfg.rgb = e.target.checked; document.body.classList.toggle('pc', cfg.rgb); post({ t: 'opt', k: 'rgb', v: cfg.rgb }); };
 // Choisir une couleur soi-même arrête de suivre le PC
 const own = c => { if (cfg.rgb) { cfg.rgb = false; $('rgbsync').checked = false; document.body.classList.remove('pc'); post({ t: 'opt', k: 'rgb', v: false }); } post({ t: 'accent', v: c }); };
@@ -255,11 +279,11 @@ const pinUi = () => { const p = $('pinb'); p.classList.toggle('on', cfg.top); se
 $('hide').onclick = () => { closeSheets(); post({ t: 'hide' }); }; $('quit').onclick = () => post({ t: 'quit' });
 function drawCfg() {
   pinUi();
-  $('top').checked = cfg.top; $('boot').checked = cfg.boot; $('meters').checked = cfg.meters; $('color_icons').checked = cfg.color_icons; $('rgbsync').checked = !!cfg.rgb; document.body.classList.toggle('color', !!cfg.color_icons); cfg.hidden = cfg.hidden || []; document.body.classList.toggle('pc', !!cfg.rgb); if (!picking) cfg.rgb && pc ? setAccent(pc[0], pc[1]) : setAccent(cfg.accent || '#F7B145');
+  $('top').checked = cfg.top; $('boot').checked = cfg.boot; $('color_icons').checked = cfg.color_icons; $('rgbsync').checked = !!cfg.rgb; document.body.classList.toggle('color', !!cfg.color_icons); cfg.hidden = cfg.hidden || []; document.body.classList.toggle('pc', !!cfg.rgb); if (!picking) cfg.rgb && pc ? setAccent(pc[0], pc[1]) : setAccent(cfg.accent || '#F7B145');
   if (document.activeElement !== $('cid')) $('cid').value = cfg.discord_id || '';
   const S = $('screens'); S.textContent = '';
   for (const s of cfg.screens || []) { const b = el('button', s.on ? 'on' : '', s.label); b.onclick = () => post({ t: 'screen', v: s.id }); S.append(b); }
-  Z.opts(); drawTiles(); drawAudio();
+  Z.opts(); drawTiles(); drawAudio(); corners();
 }
 
 /* ---- couleur d'accent : angle = teinte, distance au centre = saturation ---- */
@@ -299,8 +323,10 @@ function toHsv(c) {
   return [h * 60, v ? d / v : 0, v];
 }
 function paintAccent(c, c2 = c) {
-  const l = [1, 3, 5].map(i => { const x = (parseInt(c.slice(i, i + 2), 16) + parseInt(c2.slice(i, i + 2), 16)) / 510; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; });
+  const l = [1, 3, 5].map(i => { const x = parseInt(c.slice(i, i + 2), 16) / 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; });
   const R = document.documentElement.style; R.setProperty('--ac', c); R.setProperty('--ac2', c2); accent2 = c2; R.setProperty('--on', .2126 * l[0] + .7152 * l[1] + .0722 * l[2] > .18 ? '#0A0A0A' : '#FFFFFF');
+  // Accent rouge : « coupé » passe en blanc plein, sinon il se confondrait avec l'accent
+  const [h, sat] = toHsv(c); R.setProperty('--off', sat > .45 && (h < 24 || h > 336) ? '#EDEDED' : '#FF4D4D'); logo(); Z.paint();
   const a = hsv[0] * Math.PI / 180, d = $('wdot').style; d.left = 50 + 50 * hsv[1] * Math.sin(a) + '%'; d.top = 50 - 50 * hsv[1] * Math.cos(a) + '%';
   [...$('sws').children].forEach(b => b.classList.toggle('on', b.dataset.c === c)); cfg.accent = c;
   RGB.forEach((e, i) => { if (e !== document.activeElement) e.value = parseInt(c.slice(1 + i * 2, 3 + i * 2), 16); });
@@ -316,83 +342,123 @@ const lum = (() => { const t = el('div', 'trk'); t.append(el('i'), el('u')); $('
   for (const [c, n] of [['#F7B145', 'Ambre'], ['#FF6A3D', 'Orange'], ['#4ADE80', 'Vert'], ['#38BDF8', 'Bleu'], ['#A78BFA', 'Violet'], ['#F472B6', 'Rose']]) { const b = el('button'); b.dataset.c = c; b.style.backgroundColor = c; b.setAttribute('aria-label', n); b.onclick = () => { setAccent(c); own(c); }; $('sws').append(b); }
 }
 
+/* ---- faucon 3D de l'en-tête : une seule image, redessinée quand l'accent change ---- */
+let inked = '';
+const pose = () => ({ ...Faucon.pose, ac: cfg.accent || '#F7B145' });
+function logo() { if (inked === cfg.accent) return; inked = cfg.accent; Faucon.draw($('logo'), pose()); }
+
 /* ---- veille : horloge et faucon en matrice de points ---- */
 const Z = (() => {
-  const N = 64, C = 10, cv = $('zdots'), g = cv.getContext('2d'), sg = $('zsec').getContext('2d');
-  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const N = 64, C = 8, cv = $('zdots'), g = cv.getContext('2d'), sg = $('zsec').getContext('2d');
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, T = calm ? 1 : 900, TURN = calm ? 1 : 1500;
   const dist = Float32Array.from({ length: N * N }, (_, i) => Math.hypot(i % N - 31.5, (i / N | 0) - 31.5) / 44.6);
-  let on = false, to = null, t0 = 0, raf = 0, level = 0, phase = 0, idle = Date.now(), minute = -1;
-  const off = document.createElement('canvas'); off.width = off.height = N; const og = off.getContext('2d', { willReadFrequently: true });
+  const ease = k => k * k * (3 - 2 * k);
+  let on = false, t0 = 0, raf = 0, idle = Date.now(), minute = -1;
 
-  function load() {
-    if (to) return; to = new Float32Array(N * N);
-    og.clearRect(0, 0, N, N); og.save(); og.translate(2, 6); og.scale(60 / 1345, 60 / 1345); og.fillStyle = '#ddd';
-    og.fill(new Path2D(document.querySelector('.lg-body').getAttribute('d')), 'evenodd'); og.fill(eye); og.restore();
-    const d = og.getImageData(0, 0, N, N).data; for (let i = 0; i < to.length; i++) to[i] = d[i * 4] / 255;
+  // Sans WebGL, Faucon.draw dessine le logo à plat : on lit cette image à la place du relief
+  const flat = el('canvas'); flat.width = flat.height = N;
+  function relief(o) {
+    if (Faucon.ok) return Faucon.shade(N, o);
+    Faucon.draw(flat, o); const d = flat.getContext('2d').getImageData(0, 0, N, N).data, l = new Float32Array(N * N), e = new Uint8Array(N * N);
+    for (let i = 0; i < l.length; i++) { l[i] = d[i * 4 + 3] / 255; e[i] = d[i * 4 + 3] > 99 && Math.max(Math.abs(d[i * 4] - d[i * 4 + 1]), Math.abs(d[i * 4] - d[i * 4 + 2])) > 60 ? 1 : 0; }
+    return { l, e };
   }
-  const prog = () => calm ? 1 : clamp((performance.now() - t0) / 1300, 0, 1);
-  // Le changement part du centre et gagne les bords
-  const local = (p, i) => { const k = clamp(p * 1.8 - dist[i] * .8, 0, 1); return k * k * (3 - 2 * k); };
-
   function draw() {
-    const p = prog(), ac = getComputedStyle(document.documentElement).getPropertyValue('--ac');
-    g.clearRect(0, 0, 640, 640); g.fillStyle = '#EDEDED'; g.beginPath();
-    for (let i = 0; i < N * N; i++) {
-      let r = .7 + to[i] * (p < 1 ? local(p, i) : 1) * 3.9;
-      if (level > .02) r *= 1 + level * .42 * Math.sin(phase - dist[i] * 9);
-      r = clamp(r, .9, 5);
-      const x = (i % N) * C + 5, y = (i / N | 0) * C + 5; g.moveTo(x + r, y); g.arc(x, y, r, 0, 6.3);
-    }
-    g.fill();
-    // l'œil prend la couleur d'accent quand le faucon est formé
-    if (p >= 1) {
-      g.fillStyle = ac; g.beginPath();
-      for (let y = 18; y < 24; y++) for (let x = 23; x < 31; x++) if (g.isPointInPath(eye, (x + .5 - 2) * 1345 / 60, (y + .5 - 6) * 1345 / 60)) { const X = x * C + 5, Y = y * C + 5; g.moveTo(X + 5, Y); g.arc(X, Y, 5, 0, 6.3); }
+    // Le faucon pivote jusqu'à sa pose pendant que les points gagnent les bords, puis plus rien ne bouge
+    const p = clamp((performance.now() - t0) / TURN, 0, 1), q = 1 - (1 - p) ** 3, o = pose(), { l, e } = relief({ ...o, yaw: (o.yaw || 0) - (1 - q) * 1.5 });
+    g.clearRect(0, 0, N * C, N * C);
+    for (const eye of [0, 1]) {
+      g.fillStyle = eye ? o.ac : '#EDEDED'; g.beginPath();
+      for (let i = 0; i < N * N; i++) {
+        if (e[i] !== eye) continue;
+        const k = p < 1 ? ease(clamp(p * 1.8 - dist[i] * .8, 0, 1)) : 1, r = clamp(.65 + (eye ? 3.3 : l[i] > .02 ? (.3 + .7 * l[i]) * 3.3 : 0) * k, .65, 3.9);
+        const x = (i % N) * C + 4, y = (i / N | 0) * C + 4; g.moveTo(x + r, y); g.arc(x, y, r, 0, 6.3);
+      }
       g.fill();
     }
+    raf = on && p < 1 ? requestAnimationFrame(draw) : 0;
   }
-  const eye = new Path2D(document.querySelector('.lg-eye').getAttribute('d'));
-  function run() { cancelAnimationFrame(raf); if (!on) return; const f = () => { draw(); if (on && prog() < 1) raf = requestAnimationFrame(f); }; f(); }
 
   function tick() {
     if (!on) { if (cfg.sleep && Date.now() - idle > cfg.sleep * 6e4 && !editing && [...document.querySelectorAll('.sheet')].every(s => s.hidden)) show(); return; }
     const d = new Date(), s = d.getSeconds();
-    sg.clearRect(0, 0, 1104, 16);
+    sg.clearRect(0, 0, 1204, 16);
     const [A, B] = [cfg.accent || '#F7B145', accent2 || cfg.accent || '#F7B145'].map(c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)));
-    for (let i = 0; i < 60; i++) { sg.fillStyle = i <= s ? `rgb(${A.map((a, k) => a + (B[k] - a) * i / 59 | 0)})` : '#333'; sg.beginPath(); sg.arc(8 + i * 18.44, 8, i <= s ? 5 : 3, 0, 6.3); sg.fill(); }
+    for (let i = 0; i < 60; i++) { sg.fillStyle = i <= s ? `rgb(${A.map((a, k) => a + (B[k] - a) * i / 59 | 0)})` : '#333'; sg.beginPath(); sg.arc(6 + i * 20.2, 8, i <= s ? 5 : 3, 0, 6.3); sg.fill(); }
     if (d.getMinutes() === minute) return; minute = d.getMinutes();
     const [a, b] = [String(d.getHours()).padStart(2, '0'), String(minute).padStart(2, '0')], c = $('zclock'); c.textContent = '';
     c.append(el('span', '', a[0]), el('span', '', a[1]), el('i', '', ':'), el('span', '', b[0]), el('span', '', b[1]));
     const day = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); setText($('zdate'), day[0].toUpperCase() + day.slice(1));
   }
+  // Les autres personnes du salon : 8 ronds au plus, le dernier compte celles qui ne tiennent pas
+  let crowd = '';
+  function who(list) {
+    const k = JSON.stringify(list.map(m => [m.id, m.name, m.avatar])), box = $('zwho');
+    if (k !== crowd) {
+      crowd = k; box.textContent = ''; const n = list.length > 8 ? 7 : 8;
+      for (const m of list.slice(0, n)) { const a = face('span', m); a.ids = [m.id]; box.append(a); }
+      if (list.length > n) { const a = el('span', 'av', '+' + (list.length - n)); a.ids = list.slice(n).map(m => m.id); box.append(a); }
+    }
+    talk();
+  }
+  // Contour sans transition : une seule image dessinée quand quelqu'un commence ou arrête de parler
+  function talk() { if (!on) return; for (const a of $('zwho').children) a.classList.toggle('sp', dc.members.some(m => m.speaking && a.ids.includes(m.id))); }
   function info() {
     if (!on) return;
     const m = $('zmedia'); const voc = dc.st === 'ok' && dc.channel; setText(m.firstElementChild, media ? media.title || 'Sans titre' : voc ? voc.name : ''); setText(m.lastElementChild, media ? media.artist + (media.playing ? '' : media.artist ? ' · en pause' : 'En pause') : voc ? (n => n ? `En vocal avec ${n} personne${n > 1 ? 's' : ''}` : 'Seul dans le salon')(dc.members.filter(m => !m.self).length) : '');
     const T = $('ztemps'); T.textContent = '';
     if (sens) for (const [k, n] of [['cpu', 'CPU'], ['gpu', 'GPU']]) if (sens[k] && sens[k].temp != null) { const s = el('span', '', n); s.append(el('b', sens[k].temp >= HOT[k] ? 'hot' : '', sens[k].temp + '°')); T.append(s); }
-    const v = dc.st === 'ok' && !!dc.channel; $('zvoice').hidden = !v;
+    const v = dc.st === 'ok' && !!dc.channel; $('zvoice').hidden = !v; who(v ? dc.members.filter(m => !m.self) : []);
     if (v) for (const [id, n, o] of [['zmic', 'mic', dc.mute || dc.deaf], ['zdeaf', 'cans', dc.deaf]]) { $(id).classList.toggle('off', o); setIco($(id).firstElementChild, n + (o ? '0' : '')); $(id).setAttribute('aria-label', (o ? 'Rendre ' : 'Couper ') + (n === 'mic' ? 'le micro' : 'le casque')); }
   }
+  /* Passage fluide : l'heure et le faucon de l'en-tête deviennent ceux de la veille, le reste s'efface et arrive en cascade.
+     Le même jeu d'animations se lit à l'endroit, à l'envers, ou se retourne en route ; il disparaît une fois fini. */
+  let anims = [];
+  const E = 'cubic-bezier(.3,.7,.1,1)';
+  function build() {
+    const z = document.body.style.zoom || 1, box = e => { const b = e.getBoundingClientRect(); return { x: b.x / z, y: b.y / z, w: b.width / z, h: b.height / z }; };
+    const A = (e, frames, at, len, easing = E) => { if (!e) return; const a = e.animate(frames, calm ? { duration: 1, fill: 'both' } : { delay: at, duration: len, endDelay: T - at - len, fill: 'both', easing }); anims.push(a); };
+    // Du petit élément vers sa grande version, même centre
+    const grow = (small, big, ratio) => {
+      const a = box(small), b = box(big), k = ratio(a, b);
+      A(small, [{ opacity: 1 }, { opacity: 0, offset: .02 }, { opacity: 0 }], 0, 200, 'linear');
+      A(big, [{ transform: `translate(${a.x + a.w / 2 - (b.x + b.w * k / 2)}px,${a.y + a.h / 2 - (b.y + b.h * k / 2)}px) scale(${k})` }, { transform: 'none' }], 0, 780, 'cubic-bezier(.5,.05,.1,1)');
+    };
+    grow($('clock'), $('zclock'), () => 44 / 372); grow($('logo'), cv, (a, b) => a.h / b.h);
+    const out = [...document.querySelectorAll(page ? '.graph .cd' : 'main .cd')];
+    [$('pill'), $('tabs'), $('stats'), $('pinb'), $('openset')].forEach(e => A(e, [{ opacity: 1 }, { opacity: 0 }], 0, 220, 'ease-out'));
+    out.forEach((e, i) => A(e, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(16px) scale(.985)' }], Math.min(i * 30, 150), 300, 'ease-in'));
+    A(document.querySelector('.aim'), [{ opacity: 0, transform: 'scale(1.18)' }, { opacity: 1, transform: 'none' }], 260, 600);
+    [document.querySelector('.zd'), $('zsec'), document.querySelector('.zb')].forEach((e, i) => A(e, [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], 340 + i * 90, 380));
+    const mine = anims; Promise.all(anims.map(a => a.finished)).then(() => { if (mine === anims) settle(); }, () => {});
+  }
+  function settle() {
+    document.body.classList.toggle('zzz', on); if (!on) $('zz').hidden = true;
+    const old = anims; anims = []; old.forEach(a => a.cancel());
+  }
+  function flow() {
+    document.body.classList.toggle('zon', on);
+    if (anims.length) { // retourné en route
+      const mine = anims = anims.slice(); mine.forEach(a => { a.playbackRate = on ? 1 : -1.25; a.play(); });
+      Promise.all(mine.map(a => a.finished)).then(() => { if (mine === anims) settle(); }, () => {});
+    } else { document.body.classList.remove('zzz'); build(); if (!on) anims.forEach(a => { a.currentTime = calm ? 1 : T; a.playbackRate = -1.25; }); }
+    corners(); if (!calm) ['xtr', 'xbl', 'xbr'].forEach(i => $(i).animate([{ opacity: 0 }, { opacity: 1 }], 400));
+  }
   function show() {
-    if (on) return; on = true; minute = -1; level = 0; load(); t0 = performance.now();
-    const z = $('zz'); z.classList.add('in'); z.hidden = false; tick(); info(); run(); requestAnimationFrame(() => requestAnimationFrame(() => { z.classList.remove('in'); document.body.classList.add('zzz'); }));
+    if (on) return; on = true; minute = -1; t0 = performance.now(); $('zz').hidden = false; tick(); info(); cancelAnimationFrame(raf); draw(); flow(); net();
   }
-  function hide() {
-    if (!on) return; on = false; idle = Date.now(); lvRun(); cancelAnimationFrame(raf); document.body.classList.remove('zzz'); const z = $('zz'); z.classList.add('in'); setTimeout(() => { if (!on) z.hidden = true; }, calm ? 0 : 350);
-  }
+  function hide() { if (!on) return; on = false; idle = Date.now(); if (page) drawGraphs(); flow(); net(); }
+  const paint = () => { if (on && !raf) draw(); };
   addEventListener('pointerdown', () => { idle = Date.now(); }, true);
   addEventListener('keydown', () => { idle = Date.now(); }, true);
-  $('zz').onclick = hide; $('clock').onclick = show;
+  $('clock').onclick = show;
+  // En veille, un appui n'importe où réveille, sans rien actionner dessous
+  addEventListener('click', e => { if (on && !e.target.closest('#zvoice')) { e.stopPropagation(); hide(); } }, true);
   $('zmic').onclick = e => { e.stopPropagation(); $('bmic').click(); }; $('zdeaf').onclick = e => { e.stopPropagation(); $('bdeaf').click(); };
   document.querySelectorAll('#sleep button').forEach(b => b.onclick = () => { cfg.sleep = +b.dataset.v; post({ t: 'sleep', v: cfg.sleep }); opts(); });
   const opts = () => document.querySelectorAll('#sleep button').forEach(b => b.classList.toggle('on', +b.dataset.v === cfg.sleep));
-  return { tick, info, opts, get on() { return on; }, peaks(p) { const n = p.master || 0; if (calm) return; level += (n - level) * .45; phase += .35 + level * .5; if (prog() >= 1 && (level > .02 || n)) draw(); } };
+  return { tick, info, talk, opts, paint, show, get on() { return on; } };
 })();
-
-/* ---- mode ROG ---- */
-let modeHold = 0;
-const drawMode = m => document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', m != null && +b.dataset.v === m));
-document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { drawMode(+b.dataset.v); modeHold = Date.now() + 1500; post({ t: 'mode', v: +b.dataset.v }); });
 
 let tt; function toast(m, bad, undo) { const t = $('toast'), u = $('undo'); t.firstElementChild.textContent = m; u.hidden = !undo; u.onclick = () => { t.hidden = true; undo(); }; t.className = 'm' + (bad ? ' bad' : ''); t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 4000); }
 
@@ -417,6 +483,7 @@ let etKey = '';
 function drawEt(force) {
   const on = etHere(); $('mb').classList.toggle('etm', on);
   const vol = on && et.volume != null; $('etv').hidden = !vol; if (vol && Date.now() > volHold) volS.set(et.volume);
+  const nx = on && et.next && et.next[0]; $('mnext').hidden = !nx; if (nx) setText($('mnext'), 'À suivre · ' + nx.title);
   $('like').classList.toggle('on', on && et.liked); $('like').setAttribute('aria-pressed', on && et.liked);
   if (!et) { if (!$('etsheet').hidden) { $('etsheet').hidden = true; toast('EncoreTube est fermé'); } return; }
   if ($('etsheet').hidden) return;
@@ -482,17 +549,17 @@ const HOT = { cpu: 95, gpu: 87 }, hist = { cpu: [], gpu: [], ram: [] };
 const go = b => (b / 2 ** 30).toFixed(1).replace('.', ',') + ' Go', rpm = n => n == null ? 'indisponible' : n ? n.toLocaleString('fr-FR') + ' tr/min' : 'à l’arrêt';
 let sens = null;
 function drawStats(d) {
-  sens = d; $('modes').hidden = !d.mode_ok; if (Date.now() > modeHold) drawMode(d.mode);
+  sens = d;
   for (const k in hist) { const o = d[k]; if (!o) continue; hist[k].push(k === 'ram' ? o.load : o.temp); if (hist[k].length > 60) hist[k].shift(); }
   const S = $('stats'); S.textContent = '';
   for (const [k, n] of [['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM']]) {
     const o = d[k]; if (!o) continue; const s = el('span', '', n);
     if (o.temp != null) s.append(el('b', o.temp >= HOT[k] ? 'hot' : '', o.temp + '°'));
-    if (o.load != null) s.append(k === 'ram' ? el('b', '', o.load + '%') : el('i', 'ld', o.load + ' %'));
+    if (k === 'ram') s.append(el('b', '', o.load + '%'));
     S.append(s);
   }
   if (!$('sens').hidden) drawSens();
-  graphs(d);
+  corners(); graphs(d);
   Z.info();
 }
 function drawSens() {
@@ -510,50 +577,70 @@ function drawSens() {
   col('ram', 'Mémoire', ram.load, '%', [['Utilisée', go(ram.used)], ['Totale', go(ram.total)]]);
 }
 /* ---- deuxième page : graphiques des 5 dernières minutes, un relevé toutes les 2 secondes ---- */
-const GN = 150, ghz = v => (v / 1000).toFixed(2).replace('.', ',');
+const GN = 150, GB = 6, ghz = v => (v / 1000).toFixed(2).replace('.', ','), mil = v => v.toLocaleString('fr-FR');
 // titre, unité, bas et haut de l'échelle, repères, courbes : [nom, couleur, valeur, texte, seuil rouge]
 const GDEF = [
-  ['Températures', '°C', 30, 105, [40, 60, 80, 100], [['Processeur', '--ac', d => d.cpu.temp, String, HOT.cpu], ['Carte graphique', '--fg', d => d.gpu && d.gpu.temp, String, HOT.gpu]]],
-  ['Utilisation', '%', 0, 100, [25, 50, 75], [['Processeur', '--ac', d => d.cpu.load, String], ['Carte graphique', '--fg', d => d.gpu && d.gpu.load, String]]],
-  ['Puissance', 'W', 0, 180, [50, 100, 150], [['Processeur', '--ac', d => d.cpu.watt, String], ['Carte graphique', '--fg', d => d.gpu && d.gpu.watt, String]]],
-  ['SSD', '°C', 20, 90, [], [['', '--ac', d => d.ssd, String, 80]]],
-  ['Ventilateurs', 'tr/min', 0, 7000, [], [['CPU', '--ac', d => d.cpu.fan, v => v.toLocaleString('fr-FR')], ['GPU', '--fg', d => d.gpu && d.gpu.fan, v => v.toLocaleString('fr-FR')]]],
-  ['Fréquence CPU', 'GHz', 0, 5500, [], [['', '--ac', d => d.cpu.mhz, ghz]]],
-  ['Fréquence GPU', 'GHz', 0, 3200, [], [['', '--fg', d => d.gpu && d.gpu.mhz, ghz]]],
-  ['Mémoire', '%', 0, 100, [], [['', '--ac', d => d.ram.load, String]]],
-  ['Mémoire vidéo', '%', 0, 100, [], [['', '--fg', d => d.gpu && d.gpu.total ? Math.round(d.gpu.used * 100 / d.gpu.total) : null, String]]]
+  ['Températures', '°C', 30, 105, [40, 60, 80, 100], [['CPU', '--ac', d => d.cpu.temp, String, HOT.cpu], ['GPU', '--fg', d => d.gpu && d.gpu.temp, String, HOT.gpu]]],
+  ['Utilisation', '%', 0, 100, [25, 50, 75], [['CPU', '--ac', d => d.cpu.load, String], ['GPU', '--fg', d => d.gpu && d.gpu.load, String]]],
+  ['Puissance', 'W', 0, 180, [50, 100, 150], [['CPU', '--ac', d => d.cpu.watt, String], ['GPU', '--fg', d => d.gpu && d.gpu.watt, String]]],
+  ['SSD', '°C', 20, 90, 0, [['', '', d => d.ssd, String, 80]]],
+  ['Ventilo CPU', 'tr/min', 0, 7000, 0, [['', '', d => d.cpu.fan, mil]]],
+  ['Ventilo GPU', 'tr/min', 0, 7000, 0, [['', '', d => d.gpu && d.gpu.fan, mil]]],
+  ['Fréq. CPU', 'GHz', 0, 5500, 0, [['', '', d => d.cpu.mhz, ghz]]],
+  ['Fréq. GPU', 'GHz', 0, 3200, 0, [['', '', d => d.gpu && d.gpu.mhz, ghz]]],
+  ['Mémoire', '%', 0, 100, 0, [['', '', d => d.ram.load, String]]],
+  ['Vidéo', '%', 0, 100, 0, [['', '', d => d.gpu && d.gpu.total ? Math.round(d.gpu.used * 100 / d.gpu.total) : null, String]]],
+  ['Ping', 'ms', 0, 150, 0, [['', '', d => d.net && d.net.ping, String, 100]]],
+  ['Débit', 'Mb/s', 0, 0, 0, [['', '', d => d.net && d.net.down, v => v < 10 ? v.toFixed(1).replace('.', ',') : String(Math.round(v))]]]
 ].map(([title, unit, lo, hi, marks, lines], i) => {
-  const big = i < 3, two = lines.length > 1, c = el('div', 'g' + (big ? ' xl' : '')), h = el('div', 'gh'), note = el('em'), p = el('div', 'gp'), s = document.createElementNS(NS, 'svg');
-  s.setAttribute('viewBox', `0 0 ${GN - 1} 100`); s.setAttribute('preserveAspectRatio', 'none');
-  h.append(el('span', '', title), el('i'), note);
-  for (const m of marks) { const u = el('u', '', String(m)); u.style.top = 100 - (m - lo) * 100 / (hi - lo) + '%'; p.append(u); }
-  const L = lines.map(([name, col, get, fmt, hot]) => {
-    const path = document.createElementNS(NS, 'path'), v = el('b', 'gv'); path.style.stroke = `var(${col})`; s.prepend(path);
-    if (two) { const k = el('span', 'gk', big ? name : ''); k.style.setProperty('--k', `var(${col})`); h.append(k); }
-    h.append(v); return { get, fmt, hot, path, v, h: [] };
+  const big = i < 3, G = $('graph'); if (!i) G.append(el('div', 'gl'), el('div', 'gs'));
+  const c = el('div', 'cd'), h = el('h1'), note = el('em'), V = el('div', 'gv'), p = el('div', 'gp'), s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', big ? `0 0 ${GN - 1} 100` : `0 0 ${GN / GB * 10 - 2} 100`); s.setAttribute('preserveAspectRatio', 'none');
+  h.append(el('u', '', `[${String(i + 1).padStart(2, '0')}]`), el('span', '', title)); if (big) h.append(el('i'), note);
+  for (const m of marks || []) { const u = el('u', '', String(m)); u.style.top = 100 - (m - lo) * 100 / (hi - lo) + '%'; p.append(u); }
+  const shape = css => { const e = document.createElementNS(NS, 'path'); e.style.cssText = css; s.append(e); return e; };
+  const L = lines.map(([name, col, get, fmt, hot], k) => {
+    const v = el('b'), w = el('div'); if (big) { const n = el('span', '', name); n.style.setProperty('--k', `var(${col})`); w.append(n); } w.append(v); V.append(w);
+    return { get, fmt, hot, v, h: [], area: big && !k && shape('fill:var(--ac);fill-opacity:.08'), path: shape(big ? `fill:none;stroke:var(${col});stroke-width:2;stroke-linejoin:round` : 'fill:rgba(237,237,237,.45)'), now: !big && shape('fill:var(--ac)') };
   });
-  p.append(s); c.append(h, p); $('graph').append(c); return { unit, lo, hi, L, note, two, big };
+  if (big) s.append(L[0].path);
+  p.append(s); c.append(h, V, p); G.children[big ? 0 : 1].append(c); return { unit, lo, hi, L, note, big };
 });
+let seq = 0; // relevés reçus : garde les barres en place, seule la dernière bouge
 function graphs(d) {
-  for (const g of GDEF) for (const l of g.L) { const v = l.get(d); l.h.push(v == null ? null : v); if (l.h.length > GN) l.h.shift(); }
-  if (!$('graph').hidden) drawGraphs();
+  seq++; for (const g of GDEF) for (const l of g.L) { const v = l.get(d); l.h.push(v == null ? null : v); if (l.h.length > GN) l.h.shift(); }
+  if (!$('graph').hidden && !Z.on) drawGraphs();
 }
 function drawGraphs() {
   if (!sens) return;
   for (const g of GDEF) for (const l of g.L) {
-    const v = l.h[l.h.length - 1]; l.v.textContent = v == null ? '--' : l.fmt(v); if (v != null && (g.big || !g.two)) l.v.append(el('small', '', g.unit)); l.v.classList.toggle('hot', !!l.hot && v >= l.hot);
-    let up = true, s = ''; l.h.forEach((v, i) => { if (v == null) { up = true; return; } s += `${up ? 'M' : 'L'}${GN - l.h.length + i},${100 - clamp((v - g.lo) * 100 / (g.hi - g.lo), 0, 100)}`; up = false; });
-    l.path.setAttribute('d', s);
+    if (g.unit === 'Mb/s') g.hi = Math.max(10, ...l.h); // l'échelle du débit suit le plus haut relevé
+    const n = l.h.length, v = l.h[n - 1], pct = v => clamp((v - g.lo) * 100 / (g.hi - g.lo), 0, 100);
+    l.v.textContent = v == null ? '--' : l.fmt(v); if (v != null) l.v.append(el('small', '', g.unit)); l.v.classList.toggle('hot', !!l.hot && v >= l.hot);
+    if (g.big) {
+      let s = '', a = '', x0 = -1; const close = i => { if (x0 >= 0) a += `L${i},100L${x0},100Z`; x0 = -1; };
+      l.h.forEach((v, i) => { const x = GN - n + i; if (v == null) return close(x - 1); const pt = `${x0 < 0 ? 'M' : 'L'}${x},${(100 - pct(v)).toFixed(1)}`; if (x0 < 0) x0 = x; s += pt; a += pt; }); close(GN - 1);
+      l.path.setAttribute('d', s); if (l.area) l.area.setAttribute('d', a);
+    } else {
+      // Barres de 12 secondes ; la dernière, en cours, porte l'accent
+      const last = Math.floor((seq - 1) / GB), B = new Map(); l.h.forEach((v, i) => { if (v == null) return; const k = Math.floor((seq - n + i) / GB), b = B.get(k) || [0, 0]; b[0] += v; b[1]++; B.set(k, b); });
+      let s = ''; l.now.setAttribute('d', ''); for (const [k, [t, c]] of B) { const x = (GN / GB - 1 - last + k) * 10, y = 100 - Math.max(2, pct(t / c)); if (x < 0) continue; const d = `M${x},100V${y.toFixed(1)}h8V100Z`; if (k === last) l.now.setAttribute('d', d); else s += d; }
+      l.path.setAttribute('d', s);
+    }
   }
-  const b = sens.gpu && sens.gpu.brake, n = GDEF[2].note; setText(GDEF[0].note, '5 dernières minutes');
-  setText(n, b === 'chaleur' ? 'GPU bridé par la chaleur' : b ? 'GPU à sa limite de puissance' : ''); n.classList.toggle('hot', b === 'chaleur');
+  const b = sens.gpu && sens.gpu.brake, n = GDEF[2].note; setText(GDEF[0].note, '5 min'); setText(GDEF[1].note, '5 min');
+  setText(n, b === 'chaleur' ? 'GPU bridé par la chaleur' : b ? 'GPU à sa limite' : '5 min'); n.classList.toggle('hot', b === 'chaleur');
 }
 let page = 0, swipe = null, swiped = 0;
+// Le ping n'est mesuré que si la page des graphiques est à l'écran
+const net = () => post({ t: 'net', v: page === 1 && !Z.on && !document.hidden });
+document.addEventListener('visibilitychange', net);
 function goPage(p) {
   p = clamp(p, 0, 1); if (p === page) return;
   const [a, b] = [document.querySelector('main'), $('graph')], n = p ? b : a; page = p; a.hidden = !!p; b.hidden = !p;
-  n.classList.remove('inl', 'inr'); n.classList.add(p ? 'inr' : 'inl'); [...$('dots').children].forEach((x, i) => x.classList.toggle('on', i === p)); if (p) drawGraphs(); else lvRun();
+  n.classList.remove('inl', 'inr'); n.classList.add(p ? 'inr' : 'inl'); [...$('tabs').children].forEach((x, i) => x.classList.toggle('on', i === p)); if (p) drawGraphs(); corners(); net();
 }
+[...$('tabs').children].forEach((b, i) => b.onclick = () => goPage(i));
 const bar = document.querySelector('.bar');
 bar.addEventListener('pointerdown', e => { swipe = { x: e.clientX, y: e.clientY }; });
 addEventListener('pointerup', e => {
@@ -561,16 +648,15 @@ addEventListener('pointerup', e => {
   if (Math.abs(x) > 60 && Math.abs(x) > 2 * Math.abs(y)) { swiped = Date.now(); goPage(page + (x < 0 ? 1 : -1)); }
 });
 addEventListener('pointercancel', () => { swipe = null; });
-// Un glissement parti d'un bouton de la barre (mode ROG, réglages) ne doit pas l'actionner
+// Un glissement parti d'un bouton de la barre (onglets, réglages) ne doit pas l'actionner
 bar.addEventListener('click', e => { if (Date.now() - swiped < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
 $('stats').onclick = () => { $('sens').hidden = false; drawSens(); };
 
 /* ---- messages du moteur ---- */
 const H = {
-  audio: d => { audio = d; drawAudio(); }, discord: d => { dc = d; drawDc(); Z.info(); }, media: d => { media = d; drawMedia(); drawEt(); Z.info(); }, cfg: d => { cfg = d; drawCfg(); },
-  speak: d => { const s = mem.get(d.id); if (s) s.row.classList.toggle('sp', d.on); const m = (dc.members || []).find(m => m.id === d.id); if (m) m.speaking = d.on; },
-  peaks: d => { levels = d; if (Z.on) Z.peaks(d); else if (!page) lvRun(); },
-  icon: d => { icons[d.id] = d.src; if (d.id.startsWith('tile:')) drawTiles(); else icon(d.id); },
+  audio: d => { audio = d; drawAudio(); }, discord: d => { const a = dc; dc = d; drawDc(); Z.info(); moves(a, d); }, media: d => { media = d; drawMedia(); drawEt(); Z.info(); }, cfg: d => { cfg = d; drawCfg(); hello(); },
+  speak: d => { const s = mem.get(d.id); if (s) s.row.classList.toggle('sp', d.on); const m = (dc.members || []).find(m => m.id === d.id); if (m) m.speaking = d.on; Z.talk(); },
+  icon: d => { icons[d.id] = d.src; if (d.id.startsWith('tile:')) drawTiles(); else drawAudio(); },
   apps: d => { apps = d; if (!$('ed').hidden) drawList(); }, toast: d => toast(d.msg, d.bad),
   pc: d => { pc = d; if (cfg.rgb && !picking) setAccent(d[0], d[1]); },
   et: d => { const n = et && et.note; et = d; if (d && d.note && d.note !== n) toast('EncoreTube : ' + d.note, true); drawEt(); },
@@ -581,7 +667,16 @@ const H = {
   },
   stats: drawStats
 };
+// Quelqu'un rejoint ou quitte le salon où l'on est déjà : un message bref
+function moves(a, d) {
+  if (a.st !== 'ok' || d.st !== 'ok' || !a.channel || !d.channel || a.channel.id !== d.channel.id || !a.members.some(m => m.self)) return;
+  const diff = (x, y) => x.filter(m => !m.self && !y.some(o => o.id === m.id)).map(m => m.name).join(', '), inn = diff(d.members, a.members), out = diff(a.members, d.members);
+  if (inn) toast(inn + ' a rejoint ' + d.channel.name); else if (out) toast(out + ' a quitté ' + d.channel.name);
+}
 window.K = (t, d) => H[t](d);
+// L'intro part une fois l'accent connu, le temps que les premiers messages remplissent la page
+let met = false;
+function hello() { if (met) return; met = true; setTimeout(() => { if (window.Intro) Intro.play({ ac: cfg.accent }); document.body.classList.remove('boot'); }, 120); }
 addEventListener('contextmenu', e => e.preventDefault());
 // Après chaque appui, le moteur rend le clavier à la fenêtre d'avant (le jeu)
 addEventListener('pointerup', () => { if (![...document.querySelectorAll('#set,#ed,#home')].some(s => !s.hidden)) post({ t: 'touch' }); });

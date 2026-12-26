@@ -10,7 +10,6 @@ mod media;
 mod rgb;
 mod shell;
 mod stats;
-mod tap;
 
 use cfg::{log, Cfg, Tile};
 use serde_json::{json, Value};
@@ -39,6 +38,7 @@ impl Emit {
 macro_rules! assets { ($($n:literal => $t:literal),* $(,)?) => { fn asset(p: &str) -> Option<(&'static [u8], &'static str)> { match p { $($n => Some((include_bytes!(concat!("../ui/", $n)), $t)),)* _ => None } } } }
 assets! {
     "index.html" => "text/html; charset=utf-8", "app.css" => "text/css; charset=utf-8", "app.js" => "text/javascript; charset=utf-8",
+    "faucon.js" => "text/javascript; charset=utf-8", "intro.js" => "text/javascript; charset=utf-8", "intro.css" => "text/css; charset=utf-8",
     "fonts/inter-latin-400-normal.woff2" => "font/woff2", "fonts/inter-latin-500-normal.woff2" => "font/woff2",
     "fonts/tektur-latin-500-normal.woff2" => "font/woff2", "fonts/tektur-latin-600-normal.woff2" => "font/woff2",
     "fonts/jetbrains-mono-latin-400-normal.woff2" => "font/woff2", "fonts/jetbrains-mono-latin-500-normal.woff2" => "font/woff2",
@@ -95,7 +95,7 @@ fn cfg_json(w: &Window, c: &Cfg) -> Value {
 }
 
 /// Fenêtre cachée ou écrans éteints : WebView2 ne le devine pas, il faut lui dire de ne plus rien dessiner
-fn render(v: &wry::WebView, au: &Sender<audio::Cmd>, on: bool, meters: bool) { let _ = v.set_visible(on); let _ = au.send(audio::Cmd::Meters(on && meters)); }
+fn render(v: &wry::WebView, on: bool) { let _ = v.set_visible(on); }
 
 /// Appelé par Windows quand les écrans s'éteignent (0), s'allument (1) ou baissent (2)
 unsafe extern "system" fn lit(ctx: *const std::ffi::c_void, _: u32, set: *const std::ffi::c_void) -> u32 {
@@ -148,7 +148,7 @@ fn main() {
     let (sh, rx) = channel();
     { let e = emit.clone(); std::thread::spawn(move || shell::run(rx, e)); }
     let (au, rx) = channel();
-    { let (e, s, m) = (emit.clone(), sh.clone(), c.meters); std::thread::spawn(move || audio::run(rx, s, m, e)); }
+    { let (e, s) = (emit.clone(), sh.clone()); std::thread::spawn(move || audio::run(rx, s, e)); }
     let (me, rx) = channel();
     { let e = emit.clone(); std::thread::spawn(move || media::run(rx, e)); }
     let (et, rx) = channel();
@@ -162,10 +162,8 @@ fn main() {
     let (led, rx) = channel();
     { let e = emit.clone(); std::thread::spawn(move || rgb::run(rx, move |c| e.send("pc", json!(c.iter().map(|c| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])).collect::<Vec<_>>())), log)); }
     if c.rgb { let _ = led.send(true); }
-    let (st, rx) = channel();
-    { let e = emit.clone(); // Le mode retenu ne vaut que si le PC n'a pas redémarré : au démarrage, Armoury Crate remet le sien
-      let known = c.mode.filter(|_| c.mode_boot.abs_diff(cfg::boot_time()) < 120);
-      std::thread::spawn(move || stats::run(rx, known, e)); }
+    let (st, rx) = channel(); // ne sert qu'à arrêter les capteurs à la fin du programme
+    { let e = emit.clone(); std::thread::spawn(move || stats::run(rx, e)); }
     let (dc, rx) = channel();
     {
         let (e, id) = (emit.clone(), c.discord_id.clone());
@@ -201,7 +199,7 @@ fn main() {
     let run_js = move |v: &wry::WebView, t: &str, d: &Value| { let _ = v.evaluate_script(&format!("K({},{d})", json!(t))); };
 
     el.run(move |ev, _, flow| {
-        let _keep = (&tray, &ctx);
+        let _keep = (&tray, &ctx, &st);
         *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(200));
         match ev {
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
@@ -212,12 +210,11 @@ fn main() {
                 // Écran branché, débranché ou réglé autrement : on se replace
                 if check.elapsed() > Duration::from_secs(3) { check = Instant::now(); if win.is_visible() { place(&win, &c); } }
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => { win.set_visible(false); render(&view, &au, false, c.meters); }
-            Event::UserEvent(Ev::Lit(b)) => if b != awake { awake = b; render(&view, &au, b && win.is_visible(), c.meters); },
-            Event::UserEvent(Ev::Show) => { win.set_visible(true); render(&view, &au, awake, c.meters); place(&win, &c); layer(me_hwnd, c.top, true); }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => { win.set_visible(false); render(&view, false); }
+            Event::UserEvent(Ev::Lit(b)) => if b != awake { awake = b; render(&view, b && win.is_visible()); },
+            Event::UserEvent(Ev::Show) => { win.set_visible(true); render(&view, awake); place(&win, &c); layer(me_hwnd, c.top, true); }
             Event::UserEvent(Ev::Quit) => { log("Kestrel s’arrête"); *flow = ControlFlow::Exit; }
             Event::UserEvent(Ev::Out(t, d)) => {
-                if t == "stats" { if let Some(m) = d["mode"].as_u64().map(|m| m as u32) { if c.mode != Some(m) || c.mode_boot.abs_diff(cfg::boot_time()) >= 120 { c.mode = Some(m); c.mode_boot = cfg::boot_time(); cfg::save(&c); } } }
                 if ready { run_js(&view, &t, &d); }
                 match t.as_str() { "home" if d["st"] == "toast" => {} "home" | "audio" | "media" | "discord" | "stats" | "pc" | "et" => { cache.insert(t, d); } "icon" => { cache.insert(format!("icon {}", d["id"]), d); } _ => {} }
             }
@@ -230,7 +227,6 @@ fn main() {
                     "ready" => { ready = true; refresh(&c); for (k, d) in &cache { run_js(&view, k.split(' ').next().unwrap_or(k), d); } }
                     "touch" => if !typing && unsafe { GetForegroundWindow() } == me_hwnd && unsafe { IsWindow(Some(front)) }.as_bool() { let _ = unsafe { SetForegroundWindow(front) }; },
                     "focus" => { if typing != b { typing = b; win.set_focusable(b); if b { win.set_focus(); let _ = view.focus(); } else if unsafe { IsWindow(Some(front)) }.as_bool() { let _ = unsafe { SetForegroundWindow(front) }; } if !b && !c.top { layer(me_hwnd, false, false); } } if b { refresh(&c); } }
-                    "mode" => { let _ = st.send(n as u32); }
                     "hidden" => { if let Ok(h) = serde_json::from_value(v.clone()) { c.hidden = h; cfg::save(&c); } }
                     "accent" => if is_hex(&s) { c.accent = s; cfg::save(&c); },
                     "et" => { let _ = et.send(v.clone()); }
@@ -263,9 +259,10 @@ fn main() {
                             ("sys", "mic") => { let _ = au.send(audio::Cmd::ToggleMic); } ("sys", "nextout") => { let _ = au.send(audio::Cmd::NextOut); } _ => { let _ = sh.send(shell::Cmd::Run(t.clone())); } }
                     },
                     "tiles" => if let Ok(t) = serde_json::from_value::<Vec<Tile>>(v.clone()) { c.tiles = t; cfg::save(&c); icons(&c, &sh); },
-                    "opt" => { match m["k"].as_str() { Some("top") => { c.top = b; layer(me_hwnd, b, false); } Some("meters") => { c.meters = b; let _ = au.send(audio::Cmd::Meters(b)); } Some("rgb") => { c.rgb = b; let _ = led.send(b); } Some("color_icons") => c.color_icons = b, Some("boot") => shell::boot_set(b), _ => {} } cfg::save(&c); refresh(&c); }
+                    "opt" => { match m["k"].as_str() { Some("top") => { c.top = b; layer(me_hwnd, b, false); } Some("rgb") => { c.rgb = b; let _ = led.send(b); } Some("color_icons") => c.color_icons = b, Some("boot") => shell::boot_set(b), _ => {} } cfg::save(&c); refresh(&c); }
                     "screen" => { c.screen = s; cfg::save(&c); place(&win, &c); refresh(&c); }
-                    "hide" => { win.set_visible(false); render(&view, &au, false, c.meters); }
+                    "hide" => { win.set_visible(false); render(&view, false); }
+                    "net" => stats::PING.store(b, std::sync::atomic::Ordering::Relaxed),
                     "quit" => { log("Kestrel s’arrête"); *flow = ControlFlow::Exit; }
                     _ => {}
                 }

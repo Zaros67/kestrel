@@ -1,0 +1,26 @@
+/* Intro « verrouillage de cible » : l'état au repos est la composition « Bienvenue », intro.js n'anime que des écarts */
+#intro{position:absolute;left:0;top:0;width:1920px;height:720px;z-index:20;overflow:hidden;color:var(--fg,#EDEDED);touch-action:none;contain:strict}
+#intro *{position:absolute;pointer-events:none}
+#intro svg{width:auto;height:auto;overflow:visible;stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter}
+#intro .fo{inset:0;background:#050505}
+#intro .gr{inset:0;background:radial-gradient(circle,rgba(255,255,255,.13) 1px,transparent 1.5px) 25px 43px/28px 28px}
+#intro .li{height:1px;background:rgba(255,255,255,.2)}
+#intro .mo{font:400 16px/20px JBM,Consolas,monospace;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;color:var(--mut,#8C8C8C)}
+#intro .mo i{position:static;font-style:normal;color:var(--ac)}
+/* viseur : repère centré sur le faucon */
+#intro .vi{left:1500px;top:360px;width:0;height:0}
+#intro .co{width:36px;height:36px;margin:-18px}
+#intro .co:before,#intro .co:after{content:"";position:absolute;left:0;top:0;background:#fff}
+#intro .co:before{width:36px;height:2px}#intro .co:after{width:2px;height:36px}
+#intro .co b{inset:0}#intro .co b:before,#intro .co b:after{content:"";position:absolute;left:0;top:0;background:var(--ac)}
+#intro .co b:before{width:36px;height:2px}#intro .co b:after{width:2px;height:36px}
+#intro .an{left:-300px;top:-300px;width:600px;height:600px;fill:none}
+#intro .fx,#intro .fy{left:0;top:0;width:0;height:0}
+#intro canvas{display:block}
+/* titre */
+#intro .bt{left:0;top:0}
+#intro text{font-family:Tektur,sans-serif;font-weight:600;fill:var(--fg,#EDEDED);stroke:none}
+#intro .ro text{fill:var(--ac)}
+#intro .la{height:3px;background:var(--ac);transform-origin:0 50%}
+#intro .ac{background:var(--ac)}
+#intro .bo{left:42px;width:1836px;height:2px;margin-top:-1px;background:var(--ac)}
